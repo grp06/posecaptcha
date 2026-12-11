@@ -11,10 +11,12 @@
   <body>
     <header>
       <div class="logo">
-        <img width="34" height="34" src="/posecaptcha/seal.svg" alt="" />poseCAPTCHA <span>Studio</span>
+        <img width="34" height="34" src="/posecaptcha/seal.svg" alt="" />poseCAPTCHA
+        <span>Studio</span>
       </div>
       <div class="actions">
-        <span id="notice" role="status"></span><button id="save" class="primary">Save changes</button>
+        <span id="notice" role="status"></span
+        ><button id="save" class="primary">Save changes</button>
       </div>
     </header>
     <main>
@@ -62,7 +64,9 @@
           <label
             >Passing probability<input name="threshold" type="number" min="0.5" max="1" step="0.01"
           /></label>
-          <label>Consecutive matches<input name="consecutive" type="number" min="2" max="5" /></label>
+          <label
+            >Consecutive matches<input name="consecutive" type="number" min="2" max="5"
+          /></label>
           <label
             >Time between frames (ms)<input name="intervalMs" type="number" min="800" max="5000"
           /></label>
@@ -70,17 +74,36 @@
             >Daily frame limit (UTC)<input name="dailyFrames" type="number" min="1" max="1000000"
           /></label>
           <label
-            >Frames per minute per client<input name="framesPerMinute" type="number" min="1" max="600"
+            >Frames per minute per client<input
+              name="framesPerMinute"
+              type="number"
+              min="1"
+              max="600"
           /></label>
           <label>Widget name<input name="brand" maxlength="24" /></label>
           <label>Accent color<input type="color" name="color" /></label>
-          <label class="toggle"><input name="allowSwap" type="checkbox" /> Allow a different pose</label>
+          <label class="toggle"
+            ><input name="allowSwap" type="checkbox" /> Allow a different pose</label
+          >
         </form>
         <button id="restore">Restore default settings and poses</button>
       </section>
       <section id="play" hidden>
         <h1>Playground</h1>
         <p id="summary"></p>
+        <div id="setup" hidden>
+          <h2>Connect TypeSafe to try the camera</h2>
+          <ol>
+            <li>
+              <a href="https://console.typesafe.ai/" target="_blank" rel="noreferrer"
+                >Get a TypeSafe key</a
+              >.
+            </li>
+            <li>Save your changes here, then press Ctrl+C in the Studio terminal.</li>
+            <li>Run <code>npx posecaptcha init</code> and paste the key into the hidden prompt.</li>
+          </ol>
+          <p>You can edit questions and settings without a key.</p>
+        </div>
         <div id="frame"></div>
       </section>
       <footer>Local configuration · posecaptcha.config.json</footer>

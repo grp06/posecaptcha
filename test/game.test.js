@@ -224,3 +224,57 @@ test('Next development uses the browser loopback host and still binds proofs to 
     process.env = saved
   }
 })
+
+test('temporary provider errors keep earlier rounds and require a new streak', async (t) => {
+  const { APITimeoutError, InternalServerError } = await import('@typesafe-ai/sdk')
+  t.mock.timers.enable({ apis: ['Date'], now: 100000 })
+  let calls = 0
+  const { send } = client({
+    config: { rounds: 2 },
+    judge: async () => {
+      calls++
+      if (calls === 4) throw new APITimeoutError(12000)
+      if (calls === 5) throw new InternalServerError(503, {}, new Headers())
+      return 1
+    },
+  })
+  let state = await send('start')
+  for (let i = 1; i <= 7; i++) {
+    t.mock.timers.tick(state.retryAfterMs || 1200)
+    const before = state
+    state = await send('frame', state.ticket, jpeg())
+    assert.equal(state.status, 200)
+    if (i === 4 || i === 5) {
+      assert.equal(state.round, 2)
+      assert.equal(state.prompt, before.prompt)
+      assert.equal(state.retryAfterMs, i === 4 ? 2000 : 4000)
+      assert.equal((await send('frame', before.ticket, jpeg())).status, 409)
+    }
+    if (i < 7) assert(!state.token)
+  }
+  assert(state.token)
+  assert.equal(calls, 7)
+})
+test('persistent failures stop after two retries and invalid credentials fail immediately', async (t) => {
+  const { APIConnectionError, AuthenticationError } = await import('@typesafe-ai/sdk')
+  t.mock.timers.enable({ apis: ['Date'], now: 100000 })
+  const { send } = client({
+    judge: async () => {
+      throw new APIConnectionError()
+    },
+  })
+  let result = await send('start')
+  for (const expected of [200, 200, 503]) {
+    t.mock.timers.tick(5000)
+    result = await send('frame', result.ticket, jpeg())
+    assert.equal(result.status, expected)
+    assert(!result.token)
+  }
+  const auth = client({
+    judge: async () => {
+      throw new AuthenticationError(401, {}, new Headers())
+    },
+  })
+  const start = await auth.send('start')
+  assert.equal((await auth.send('frame', start.ticket, jpeg())).status, 503)
+})

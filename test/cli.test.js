@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { once } from 'node:events'
 
@@ -99,4 +99,52 @@ test('init serves the saved project in Studio and can opt out', { timeout: 10000
     assert.equal(result.status, 0, result.stderr)
     assert.doesNotMatch(result.stdout, /Studio: http/)
   }
+})
+
+test('doctor reports setup errors without secrets and isolates production settings', (t) => {
+  const { cwd, env } = fixture(t, { dependencies: { posecaptcha: '*', next: '*' } })
+  for (const key of Object.keys(env)) {
+    if (/^(POSECAPTCHA_|KV_REST_|UPSTASH_REDIS_|TYPESAFE_)/.test(key)) delete env[key]
+  }
+  const secret = 'test-value-never-print'
+  const run = (args, settings = {}) => {
+    const result = spawnSync(process.execPath, [cli, 'doctor', '--json', ...args], {
+      cwd,
+      env: { ...env, ...settings },
+      encoding: 'utf8',
+    })
+    assert.equal((result.stdout + result.stderr).includes(secret), false)
+    const report = JSON.parse(result.stdout)
+    assert.equal(result.status, report.ok ? 0 : 1)
+    return report.checks.filter((c) => !c.ok).map((c) => c.name)
+  }
+  mkdirSync(join(cwd, 'app'))
+  const pkgDir = join(cwd, 'node_modules/posecaptcha')
+  mkdirSync(join(pkgDir, 'lib'), { recursive: true })
+  writeFileSync(join(pkgDir, 'package.json'), readFileSync(join(dirname(cli), '../package.json')))
+  writeFileSync(join(pkgDir, 'lib/server.js'), '')
+  assert.deepEqual(run([]), [
+    'Widget files',
+    'Configuration',
+    'Next.js challenge route',
+    'TypeSafe key',
+  ])
+  writeFileSync(join(cwd, '.env.local'), 'TYPESAFE_API_KEY=' + secret + '\n')
+  const setup = spawnSync(process.execPath, [cli, 'init', '--no-prompt'], { cwd, env })
+  assert.equal(setup.status, 0)
+  assert.deepEqual(run([]), [])
+  assert.deepEqual(run(['--production']), ['TypeSafe key', 'App origin', 'Shared store'])
+  assert.deepEqual(
+    run(['--production'], {
+      TYPESAFE_API_KEY: secret,
+      POSECAPTCHA_ORIGIN: 'https://example.com',
+      UPSTASH_REDIS_REST_URL: 'https://redis.example.com',
+      UPSTASH_REDIS_REST_TOKEN: secret,
+    }),
+    [],
+  )
+  writeFileSync(join(cwd, 'posecaptcha.config.json'), '{"key":"' + secret + '",')
+  assert.deepEqual(run([]), ['Configuration'])
+  writeFileSync(join(cwd, 'posecaptcha.config.json'), '{"rounds":9}')
+  assert.deepEqual(run([]), ['Configuration'])
 })

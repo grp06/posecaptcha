@@ -1,24 +1,90 @@
 # poseCAPTCHA
 
-[Play the demo](https://posecaptcha.vercel.app) · [Get a TypeSafe key](https://console.typesafe.ai/) · [Security notes](#security)
+[Try the five-round demo](https://posecaptcha.vercel.app) · [Install with an agent](#install-with-an-agent) · [Get a TypeSafe key](https://console.typesafe.ai/) · [Security notes](#security)
 
 The traffic light is exempt. You're the one being tested.
 
-poseCAPTCHA asks you to do things like raise a hand, look mildly suspicious or eat an invisible sandwich. The webcam checks your pose automatically. The free demo has five rounds. The package starts with one.
+poseCAPTCHA asks someone to raise a hand, look suspicious or eat an invisible sandwich. After they enable their camera, your server sends frames to TypeSafe's Jev image classifier. A passing pose earns a single-use token that your server checks when the form is submitted.
+
+The demo uses our key. Your app uses yours. A new install starts with one round and 25 editable poses. **Keep your existing abuse defenses.** A recording or virtual camera can pass this check.
 
 ## Installation
 
-From your app directory with Node 22.15+ and npm, run
+Run this from your app directory with Node 22.15+ and npm or pnpm.
 
 ```sh
 npx posecaptcha init
 ```
 
-The installer adds [posecaptcha](https://www.npmjs.com/package/posecaptcha), asks for your [TypeSafe API key](https://console.typesafe.ai/) and opens Studio in your browser. Save your settings, then press Ctrl+C in the terminal to stop Studio. The key stays in the ignored `.env.local` file. You can skip the prompt and set `TYPESAFE_API_KEY` on your server later.
+1. Enter a [TypeSafe API key](https://console.typesafe.ai/) at the hidden prompt. Press Enter to skip it and configure the key later. The installer keeps the key in the gitignored `.env.local` file.
+2. Studio opens in your browser. Edit a question, click **Save changes**, then try **Playground**. Press Ctrl+C in the terminal when you're done.
+3. In Next.js App Router, start your dev server and visit `/posecaptcha-example`. Try submitting before completing a pose. You should get a 403. Complete a pose and submit again to see `{"verified":true}`.
+4. Add the [widget and server check](#nextjs-app-router) to your own form. The example page only protects its own test action.
 
-In a pnpm project, run the same command or `pnpm dlx posecaptcha init`. The installer checks the package manager declaration, lockfiles and workspace configuration to choose pnpm or npm. Run it inside the app you want to update.
+In pnpm projects you can also use `pnpm dlx posecaptcha init`. The installer checks the package manager declaration, lockfiles and workspace configuration. In a monorepo, run it inside the app package.
 
-Use `--no-studio` to skip the dashboard. Use `--no-prompt` to skip both the key prompt and Studio. Studio also skips automatic startup in CI.
+| Command | What it does |
+| --- | --- |
+| `npx posecaptcha init --no-studio` | Set up the project and prompt for a key without opening Studio |
+| `npx posecaptcha init --no-prompt` | Set up files without asking for a key or starting a server |
+| `npx posecaptcha studio` | Reopen the local editor and Playground |
+| `npx posecaptcha doctor` | Check the installed package, widget files, settings, route and key locally |
+| `npx posecaptcha doctor --production` | Check the default production setup using server environment variables |
+| `npx posecaptcha dev` | Start a Vite app with the challenge API attached |
+
+Studio skips automatic startup in CI. Add `--json` to either doctor command for machine-readable results. The command exits with status 1 if a check fails. It makes no network requests, prints no key values and cannot verify credentials, connectivity or your application's authorization logic.
+
+## Install with an agent
+
+Copy a prompt into your coding agent from the project directory. Keep API keys in the terminal or your deployment settings. You never need to paste a secret into chat.
+
+### Try it locally
+
+```text
+Set up posecaptcha in this repo so I can try it locally. Read
+https://github.com/grp06/posecaptcha#installation and inspect the app,
+package manager and existing routes first. Work inside the app package.
+Run npx --yes posecaptcha init --no-prompt, then npx posecaptcha doctor --json.
+Preserve my edits, lockfile choice and existing config. Never print secrets
+or ask me to put a key in chat. If the key is missing, tell me how to
+enter it locally. Start the example and give me its URL. If this isn't
+Next.js App Router, use the documented Vite or Node setup instead.
+Don't change a live form, commit or deploy.
+```
+
+### Protect an existing form
+
+Replace `[form]` with something specific, like “the waitlist form on /early-access”.
+
+```text
+Add posecaptcha to [form]. Follow https://github.com/grp06/posecaptcha
+and use the existing package manager. Trace the submission all the way
+to the server action before editing. Use the same config and action for
+the widget endpoint and verifier. Check the single-use token inside the
+handler before it writes or sends anything. Keep existing authentication,
+CSRF checks and rate limits. Preserve a non-camera alternative.
+Test missing, invalid and reused tokens, plus a successful submission
+with a simulated judge. Run the app's build and report what you verified,
+what still needs a real camera, and which server settings I need.
+Never expose keys or deploy.
+```
+
+### Customize the questions
+
+```text
+Edit posecaptcha.config.json to make a three-round verification that gets
+progressively more absurd. Start with an easy hand gesture, then a facial
+expression, then an imaginary object. Give each active difficulty level
+at least three options. Every pose should be possible while seated, with
+no props, and recognizable in one still frame. Write a short instruction,
+a helpful hint, a literal visual check and a deadpan retry message.
+Preserve my other settings. Run npx posecaptcha doctor --json, then
+start npx posecaptcha studio so I can try the saved questions.
+```
+
+The server picks one random pose from each enabled difficulty level, easiest first. For example, if levels 1, 2 and 3 are enabled for two rounds, a level 3 question won't appear.
+
+## Add it to your app
 
 ### Next.js App Router
 
@@ -84,6 +150,18 @@ Run this command to reopen Studio. It runs on your computer at [127.0.0.1:4190](
 
 Settings control rounds, consecutive matches, probability threshold, sample interval, request limits, swapping, brand and color. The server draws a pose from each enabled level in ascending order until it reaches the requested number of rounds. Save to `posecaptcha.config.json`, test the saved settings in Playground, then restart or redeploy your app. Playground calls use your key and a separate local counter.
 
+## Troubleshooting
+
+| Symptom | What to check |
+| --- | --- |
+| Studio says the key is missing | Run `npx posecaptcha init` again, enter the key privately, then restart the dev server. |
+| The example returns 403 | Submit after completing the pose. Stay on the same scheme, host and port. A used token or one older than 90 seconds needs a new challenge. |
+| The camera is blocked | Use HTTPS or localhost and grant the site camera access. Check any iframe permissions policy. |
+| A changed pose never appears | Save in Studio, check the number of rounds and active levels, then restart or redeploy the app. |
+| Verification is unavailable in production | Run `npx posecaptcha doctor --production` in the server environment. Check the TypeSafe and shared store connections separately. |
+
+To upgrade, run `npm install posecaptcha@latest` or `pnpm add posecaptcha@latest`, followed by `npx posecaptcha init --no-prompt` to refresh the widget files. Your saved questions and existing routes stay in place.
+
 ## Production
 
 Set these server variables in your deployment environment.
@@ -103,6 +181,8 @@ The defaults allow 75 frame submissions and 30 starts or swaps per minute per IP
 This is an experimental abuse check. It has no trusted camera or liveness attestation. Recorded, synthetic or virtual camera input can pass. The image classifier can accept incorrect poses or reject legitimate users. Use independent bot protection, authentication, authorization, CSRF defenses and rate limits for sensitive workflows. Provide an accessible alternative for people who cannot use a camera or perform the poses.
 
 The server selects the pose, tracks progress for up to ten minutes, rejects exact repeats among recent frames and consumes each step atomically. The default rule requires two consecutive matches at 0.76 or higher. That threshold is a starting point, not a measured fraud rate. A successful run returns a random single-use proof valid for 90 seconds, bound to the origin, HTTP-only browser cookie, action, config and optional app session. Never trust a client callback alone.
+
+If TypeSafe times out, loses its connection or returns a server error, the widget backs off and tries up to two fresh frames. Completed rounds stay intact. The current pose needs a fresh streak of matches.
 
 The camera starts after the user enables it. The browser sends square JPEGs to your backend, which sends them to [TypeSafe](https://docs.typesafe.ai/images) for classification. The widget records no audio. The server keeps short-lived frame hashes and state rather than photos. Review downstream data retention and disclose processing to users. Pause, hide the tab or finish to stop capture. An already submitted request may finish.
 

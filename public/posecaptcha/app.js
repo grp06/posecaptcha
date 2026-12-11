@@ -159,7 +159,10 @@ async function send(op) {
     if (op !== 'frame') status()
     if (stream) {
       status(data.feedback || 'Waiting for the requested pose…')
-      schedule(op === 'swap' ? 900 : Math.max(180, data.interval - (performance.now() - start)))
+      schedule(
+        data.retryAfterMs ??
+          (op === 'swap' ? 900 : Math.max(180, data.interval - (performance.now() - start))),
+      )
     }
   } catch (err) {
     state = null
@@ -267,7 +270,9 @@ const read = $('#read')
 read.hidden = !window.speechSynthesis
 read.onclick = () => {
   speechSynthesis.cancel()
-  const spoken = new SpeechSynthesisUtterance($('#prompt').textContent + ' ' + $('#hint').textContent)
+  const spoken = new SpeechSynthesisUtterance(
+    $('#prompt').textContent + ' ' + $('#hint').textContent,
+  )
   spoken.lang = 'en-US'
   speechSynthesis.speak(spoken)
 }
@@ -279,6 +284,7 @@ document.addEventListener('visibilitychange', () => {
 })
 window.addEventListener('pagehide', () => pause())
 window.addEventListener('message', (e) => {
-  if (e.origin === location.origin && e.source === parent && e.data?.posecaptcha === 'pause') pause()
+  if (e.origin === location.origin && e.source === parent && e.data?.posecaptcha === 'pause')
+    pause()
 })
 reset()

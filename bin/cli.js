@@ -187,11 +187,19 @@ export default nodeHandler(captcha.handle)
     console.log('Run npx posecaptcha studio to edit poses and settings.')
     return
   }
+  console.log('Run npx posecaptcha doctor to check your setup.')
   console.log('Press Ctrl+C to stop Studio. Reopen it with npx posecaptcha studio.')
   return launchStudio()
 }
 async function main() {
   const command = process.argv[2]
+  if (command === 'doctor') {
+    const { doctor } = await import('./doctor.js')
+    return doctor({
+      production: process.argv.includes('--production'),
+      json: process.argv.includes('--json'),
+    })
+  }
   if (command === 'init') return init()
   if (command === 'studio') return launchStudio()
   if (command === 'dev') {
@@ -212,8 +220,13 @@ async function main() {
     vite.printUrls()
     return
   }
+  if (command && !['--help', '-h', 'help'].includes(command)) {
+    console.error('Unknown command. Run posecaptcha --help for usage.')
+    process.exitCode = 1
+    return
+  }
   console.log(
-    'posecaptcha init                 Install and open Studio\n  --no-studio                    Skip Studio\n  --no-prompt                    Skip the key prompt and Studio\nposecaptcha studio               Edit settings locally\nposecaptcha dev                  Run Vite with the local API',
+    'posecaptcha init                 Install and open Studio\n  --no-studio                    Skip Studio\n  --no-prompt                    Skip the key prompt and Studio\nposecaptcha doctor [--json] [--production]   Check setup offline\nposecaptcha studio               Edit settings locally\nposecaptcha dev                  Run Vite with the local API',
   )
 }
 main().catch((error) => {

@@ -109,6 +109,9 @@ function preview() {
     : dirty
       ? 'This preview uses the last saved settings. Save to apply your changes.'
       : 'These checks use your TypeSafe key and count toward your API usage.'
+  $('#frame').hidden = !key
+  $('#setup').hidden = key
+  if (!key) return
   const iframe = document.createElement('iframe')
   iframe.src = '/posecaptcha/index.html'
   iframe.title = 'Saved challenge preview'
@@ -116,7 +119,29 @@ function preview() {
   $('#frame').replaceChildren(iframe)
 }
 $('#save').onclick = async () => {
+  const incomplete = config.questions.find((q) => !q.prompt.trim())
+  if (incomplete) {
+    selected = incomplete
+    level = 0
+    $('#poses').click()
+    render()
+    edit.elements.prompt.focus()
+    return notice('Give this pose a question before saving.', true)
+  }
+  const active = new Set(config.questions.filter((q) => q.enabled).map((q) => q.level))
+  if (active.size < config.rounds) {
+    return notice(
+      'Enable poses at ' + config.rounds + ' difficulty levels or reduce the number of rounds.',
+      true,
+    )
+  }
+  if (!controls.checkValidity()) {
+    $('#settings').click()
+    controls.reportValidity()
+    return notice('Check the highlighted setting.', true)
+  }
   const snapshot = JSON.stringify(config)
+  $('#save').disabled = true
   try {
     const r = await fetch('/config', {
       method: 'POST',
@@ -130,6 +155,8 @@ $('#save').onclick = async () => {
     if (!$('#play').hidden) preview()
   } catch {
     notice('Unable to save. Is Studio still running?', true)
+  } finally {
+    $('#save').disabled = false
   }
 }
 const tabs = { poses: 'questions', settings: 'options', preview: 'play' }

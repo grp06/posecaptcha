@@ -46,6 +46,19 @@
           Free demo. Install with <a href="https://console.typesafe.ai/">your own TypeSafe key</a>.
         </p>
         <p>Studio opens automatically. Reopen it with <code>npx posecaptcha studio</code>.</p>
+        <div class="agent">
+          <button id="agent-copy" type="button">Copy setup prompt for an agent</button>
+          <a href="https://github.com/grp06/posecaptcha#install-with-an-agent">More prompts ↗</a>
+        </div>
+        <p id="agent-status" role="status" hidden></p>
+        <p id="agent-prompt" hidden>
+          Set up posecaptcha locally in this app. Read
+          https://github.com/grp06/posecaptcha#installation and check the framework, package manager
+          and existing routes first. Run npx --yes posecaptcha init --no-prompt in the app package,
+          then npx posecaptcha doctor --json. Preserve my existing edits and config. Never print
+          keys or ask for them in chat. If a key is missing, show me how to enter it locally. Start
+          the example and send me the local URL. Leave live forms alone and do not deploy.
+        </p>
         <p class="fine">
           Experimental abuse check. A recording or virtual camera can fool it.
           <a href="https://github.com/grp06/posecaptcha#security">Security notes</a>

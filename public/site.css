@@ -127,3 +127,32 @@ p {
     font-size: 12px;
   }
 }
+
+.agent {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin: 14px 0 6px;
+  font-size: 13px;
+}
+#agent-copy {
+  width: auto;
+  color: #2059ac;
+  font: inherit;
+  font-weight: 600;
+  margin: 0;
+  padding: 8px 11px;
+  background: #f2f7ff;
+  border-color: #c9dbf5;
+}
+#agent-copy:hover {
+  background: #e4efff;
+}
+#agent-prompt {
+  padding: 12px;
+  line-height: 1.5;
+  background: #f7f8fa;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
