@@ -11,10 +11,10 @@ poseCAPTCHA asks you to do things like raise a hand, look mildly suspicious or e
 From a project with Node 22.15+ and npm, run
 
 ```sh
-npx -y github:grp06/posecaptcha#v0.1.0 init
+npx posecaptcha init
 ```
 
-This installs the tagged GitHub release with npm. Use your own [TypeSafe API key](https://console.typesafe.ai/) when prompted, or pass `--no-prompt` and set `TYPESAFE_API_KEY` on your server. The installer writes a local key to the ignored `.env.local` file. The public demo's key stays on its server.
+This installs [posecaptcha from npm](https://www.npmjs.com/package/posecaptcha). Use your own [TypeSafe API key](https://console.typesafe.ai/) when prompted, or pass `--no-prompt` and set `TYPESAFE_API_KEY` on your server. The installer writes a local key to the ignored `.env.local` file. The public demo's key stays on its server.
 
 ### Next.js App Router
 

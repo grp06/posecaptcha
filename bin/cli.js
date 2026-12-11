@@ -82,7 +82,7 @@ async function init() {
   )
     throw new Error('Existing posecaptcha route. Nothing overwritten.')
   if (!deps.posecaptcha) {
-    const spec = 'https://codeload.github.com/grp06/posecaptcha/tar.gz/refs/tags/v' + pkg.version
+    const spec = 'posecaptcha@' + pkg.version
     const result = spawnSync('npm', ['install', '--save', spec, '--no-fund', '--no-audit'], {
       stdio: 'inherit',
     })
