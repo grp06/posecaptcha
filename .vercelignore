@@ -1,0 +1,8 @@
+.check
+.env*
+.npmrc
+node_modules
+test
+studio
+bin
+*.tgz

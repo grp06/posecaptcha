@@ -1,0 +1,9 @@
+.vercel
+.env*
+node_modules/
+*.tgz
+*.log
+.DS_Store
+.npmrc
+.next/
+.check/

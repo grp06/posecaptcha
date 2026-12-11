@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>poseCAPTCHA Studio</title>
+    <link rel="icon" href="/posecaptcha/seal.svg" />
+    <link rel="stylesheet" href="/studio.css" />
+    <script type="module" src="/studio.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="logo">
+        <img width="34" height="34" src="/posecaptcha/seal.svg" alt="" />poseCAPTCHA <span>Studio</span>
+      </div>
+      <div class="actions">
+        <span id="notice" role="status"></span><button id="save" class="primary">Save changes</button>
+      </div>
+    </header>
+    <main>
+      <nav>
+        <button id="poses" class="active">Questions</button><button id="settings">Settings</button
+        ><button id="preview">Playground</button><small id="key"></small>
+      </nav>
+      <section id="questions">
+        <div class="row">
+          <h1>Questions</h1>
+          <button id="add">+ Add pose</button>
+        </div>
+        <div id="groups"></div>
+        <div class="split">
+          <aside id="list"></aside>
+          <form id="edit">
+            <div class="row">
+              <label class="toggle"><input type="checkbox" name="enabled" /> Enabled</label
+              ><button type="button" id="remove">Delete pose</button>
+            </div>
+            <label
+              >Difficulty<select name="level">
+                <option value="1">1 · Basics</option>
+                <option value="2">2 · Coordination</option>
+                <option value="3">3 · Expressions</option>
+                <option value="4">4 · Imagination</option>
+                <option value="5">5 · Final inspection</option>
+              </select></label
+            >
+            <label>Question<input name="prompt" maxlength="120" required /></label>
+            <label>Hint<textarea name="hint" maxlength="220" rows="2"></textarea></label>
+            <label
+              >Visual check <small>Optional. Leave blank to judge from the question and hint.</small
+              ><textarea name="judge" maxlength="600" rows="3"></textarea>
+            </label>
+            <label>Retry message<input name="retry" maxlength="160" /></label>
+          </form>
+        </div>
+      </section>
+      <section id="options" hidden>
+        <h1>Verification settings</h1>
+        <p>The game draws one pose from each active level, starting with the easiest.</p>
+        <form id="controls">
+          <label>Rounds<input name="rounds" type="number" min="1" max="5" /></label>
+          <label
+            >Passing probability<input name="threshold" type="number" min="0.5" max="1" step="0.01"
+          /></label>
+          <label>Consecutive matches<input name="consecutive" type="number" min="2" max="5" /></label>
+          <label
+            >Time between frames (ms)<input name="intervalMs" type="number" min="800" max="5000"
+          /></label>
+          <label
+            >Daily frame limit (UTC)<input name="dailyFrames" type="number" min="1" max="1000000"
+          /></label>
+          <label
+            >Frames per minute per client<input name="framesPerMinute" type="number" min="1" max="600"
+          /></label>
+          <label>Widget name<input name="brand" maxlength="24" /></label>
+          <label>Accent color<input type="color" name="color" /></label>
+          <label class="toggle"><input name="allowSwap" type="checkbox" /> Allow a different pose</label>
+        </form>
+        <button id="restore">Restore default settings and poses</button>
+      </section>
+      <section id="play" hidden>
+        <h1>Playground</h1>
+        <p id="summary"></p>
+        <div id="frame"></div>
+      </section>
+      <footer>Local configuration · posecaptcha.config.json</footer>
+    </main>
+  </body>
+</html>

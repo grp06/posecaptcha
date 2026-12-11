@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>poseCAPTCHA · Human verification</title>
+    <link rel="icon" href="./seal.svg" />
+    <link rel="stylesheet" href="./style.css" />
+    <script type="module" src="./app.js"></script>
+  </head>
+  <body>
+    <main>
+      <section class="widget" aria-label="Human verification">
+        <button id="claim" aria-expanded="true" aria-controls="challenge">
+          <span class="box" aria-hidden="true"></span>
+          <span>I'm not a robot</span>
+        </button>
+        <div class="brand">
+          <img src="./seal.svg" alt="" width="36" height="36" />
+          <strong>poseCAPTCHA</strong>
+          <div><button id="privacyLink">Privacy</button> · <button id="helpLink">Help</button></div>
+        </div>
+      </section>
+      <div id="challenge">
+        <section class="panel" aria-label="Webcam challenge">
+          <header aria-live="polite">
+            <div class="topline"><span id="intro">Using your webcam</span><span id="step"></span></div>
+            <h1 id="prompt"></h1>
+            <p id="hint"></p>
+          </header>
+          <div class="feed">
+            <button id="portrait" aria-label="Traffic light image">
+              <img src="./signal.png" alt="" width="1254" height="1254" />
+            </button>
+            <video muted autoplay playsinline hidden></video>
+            <div class="grid"></div>
+            <div id="feedback" role="status" hidden></div>
+            <div id="passed" hidden>
+              <svg viewBox="0 0 48 48" aria-hidden="true"><path d="M9 24 20 35 39 13" /></svg>
+              <span id="success">Verified</span>
+            </div>
+          </div>
+          <footer>
+            <button id="alternative" title="Try another pose" aria-label="Try another pose">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  fill="currentColor"
+                  d="M18.5 5.5A9.3 9.3 0 1 0 21 14h-3a6.4 6.4 0 1 1-1.5-6.5L13 11h9V2z"
+                />
+              </svg>
+            </button>
+            <button id="read" title="Read instructions aloud" aria-label="Read instructions aloud">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  fill="currentColor"
+                  d="M12 2a10 10 0 0 0-10 10v7a3 3 0 0 0 3 3h4V12H4.5a7.5 7.5 0 0 1 15 0H15v10h4a3 3 0 0 0 3-3v-7A10 10 0 0 0 12 2Z"
+                />
+              </svg>
+            </button>
+            <button id="info" title="How to play" aria-label="How to play">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="2.2" fill="none" />
+                <path fill="currentColor" d="M10.7 10.5h2.6v7h-2.6z" />
+                <circle cx="12" cy="7.6" r="1.5" fill="currentColor" />
+              </svg>
+            </button>
+            <button id="action" class="primary" aria-describedby="privacy">Enable camera</button>
+          </footer>
+        </section>
+        <p id="privacy">
+          While active, a photo goes to TypeSafe at regular intervals. This app saves no photos and
+          records no audio.
+        </p>
+      </div>
+    </main>
+    <dialog aria-labelledby="about">
+      <h2 id="about">How to play</h2>
+      <p id="rules">
+        Complete the requested webcam poses to prove you’re human. Hold each pose until the check passes.
+        Use the refresh arrow to try a different pose, or the headphones to hear the instructions.
+      </p>
+      <p id="data">
+        During active checks, the app sends a still frame to TypeSafe at regular intervals for
+        classification. This app stores no photos and never records audio. Pause, switch tabs or close
+        the challenge to stop the camera.
+      </p>
+      <p>The classifier can make mistakes. Your legal status as a human is unaffected by the result.</p>
+      <form method="dialog"><button class="primary">Got it</button></form>
+    </dialog>
+  </body>
+</html>
