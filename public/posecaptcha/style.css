@@ -480,3 +480,13 @@ h1,
 body.standard:has(#challenge:not([hidden])) {
   padding-bottom: 92px;
 }
+#liveLink,
+#privacyPolicy {
+  color: #1754af;
+  font-size: 15px;
+  padding: 14px;
+}
+#privacyPolicy {
+  display: block;
+  padding-left: 0;
+}

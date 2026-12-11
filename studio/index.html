@@ -21,11 +21,46 @@
     </header>
     <main>
       <nav>
-        <button id="modes" class="active">Modes</button><button id="poses">Questions</button
-        ><button id="settings">Settings</button><button id="preview">Playground</button
-        ><button id="results">Results</button><small id="key"></small>
+        <button id="start" class="active">Setup</button><button id="modes">Modes</button
+        ><button id="poses">Questions</button><button id="settings">Settings</button
+        ><button id="preview">Playground</button><button id="results">Results</button
+        ><small id="key"></small>
       </nav>
-      <section id="policy">
+      <section id="onboarding">
+        <h1>Connect your first form</h1>
+        <p id="project"></p>
+        <div class="onboard">
+          <div class="box">
+            <h2>1. Try it locally</h2>
+            <p id="tryText"></p>
+            <button id="try" class="primary">Try a check</button>
+            <hr />
+            <h2>2. Choose a form</h2>
+            <label>Form and destination<select id="candidate"></select></label>
+            <p id="instructions"></p>
+            <code id="command"></code>
+            <button id="copyPrompt">Copy agent prompt</button>
+            <details>
+              <summary>Review the prompt</summary>
+              <pre id="prompt"></pre>
+            </details>
+          </div>
+          <div class="box">
+            <h2>3. Prepare for production</h2>
+            <p>
+              Checks use saved settings and the local environment. They cannot confirm provider
+              connectivity or deployed secrets.
+            </p>
+            <div id="checks"></div>
+            <p>
+              Run <code>npx posecaptcha doctor --production</code> in the deployed environment.
+              Submit once, then confirm the same proof fails on retry.
+            </p>
+            <button id="refresh">Refresh checks</button>
+          </div>
+        </div>
+      </section>
+      <section id="policy" hidden>
         <h1>Verification mode</h1>
         <p>Choose the check visitors see. Save to update your local app and Playground.</p>
         <form id="modeForm">
@@ -47,6 +82,10 @@
               ><span>Play the original game with your own questions and rounds.</span></label
             >
           </div>
+          <label class="toggle protected"
+            ><input type="checkbox" name="protect" /> Require Turnstile on every production path
+            (recommended)</label
+          >
           <div class="settings">
             <label data-for="invisible adaptive"
               >Browser check<select name="invisibleCheck">
@@ -93,6 +132,14 @@
           <p id="warning"></p>
           <details>
             <summary>Additional liveness check</summary>
+            <p>
+              Didit opens a separate camera workflow and verifies the provider decision on the
+              server. This removes the camera-free path. Configure a live liveness-only workflow and
+              disclose the provider before enabling it.
+            </p>
+            <label class="toggle"
+              ><input type="checkbox" name="didit" /> Require Didit liveness</label
+            >
             <p>
               Requires your server to verify a fresh, session-bound result with a separate provider.
               Studio cannot run your server callback. Enabling this without one blocks verification.
@@ -163,6 +210,20 @@
               min="1"
               max="600"
           /></label>
+          <label
+            >Privacy policy (HTTPS)<input
+              type="url"
+              name="privacyUrl"
+              placeholder="https://example.com/privacy"
+          /></label>
+          <label
+            >Keep local trial results (minutes)<input
+              type="number"
+              min="1"
+              max="1440"
+              name="retentionMinutes"
+              required
+          /></label>
           <label>Widget name<input name="brand" maxlength="24" /></label>
           <label>Accent color<input type="color" name="color" /></label>
           <label class="toggle"
@@ -183,7 +244,9 @@
               >.
             </li>
             <li>Save your changes here, then press Ctrl+C in the Studio terminal.</li>
-            <li>Run <code>npx posecaptcha init</code> and paste the key into the hidden prompt.</li>
+            <li>
+              Run <code>npx posecaptcha init --key</code> and paste the key into the hidden prompt.
+            </li>
           </ol>
           <p>You can edit questions and settings without a key.</p>
         </div>
@@ -234,8 +297,8 @@
           <button id="export">Export JSON</button>
         </div>
         <p>
-          Last 100 local trials, held in memory until Studio stops. Labels and manual failures are
-          self-reported. Unfinished trials are excluded from error rates.
+          Up to 100 trials, held in memory until the configured retention limit or shutdown. Labels
+          and manual failures are self-reported. Unfinished trials are excluded from error rates.
         </p>
         <label
           >Estimated cost per 1,000 frame requests (USD)<input
@@ -246,6 +309,13 @@
             placeholder="Enter your rate"
         /></label>
         <div id="stats"></div>
+        <h2>Camera trials by input</h2>
+        <p>
+          Live input counts rejections. Other inputs count accepted attempts. These are self-labeled
+          trials, not an independent security evaluation.
+        </p>
+        <div id="cohorts"></div>
+        <h2>All trials</h2>
         <div class="table">
           <table>
             <thead>

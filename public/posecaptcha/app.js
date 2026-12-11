@@ -44,7 +44,8 @@ function draw() {
   document.body.classList.toggle('complete', done)
   document.body.classList.toggle('live', !!stream)
   document.body.classList.toggle('requesting', requesting)
-  const quiet = ['work', 'turnstile'].includes(state?.method)
+  const live = state?.method === 'didit'
+  const quiet = ['work', 'turnstile', 'didit'].includes(state?.method)
   const standard = state?.method === 'standard'
   const absurd = state?.method === 'absurd'
   document.body.classList.toggle('standard', standard)
@@ -94,8 +95,28 @@ function draw() {
           state.interval / 1000 +
           ' seconds. No audio is recorded.'
         : 'Camera off.'
-  $('#privacy').textContent = done ? 'Verification expires after 90 seconds.' : disclosure
-  $('#data').textContent = disclosure
+  const info = live
+    ? 'Didit uses your camera to check liveness. Return here when you finish.'
+    : disclosure + (state?.didit ? ' Didit will also request camera access.' : '')
+  $('#privacy').textContent =
+    (state?.preview ? 'Local preview only. ' : '') +
+    (done ? 'Verification expires after 90 seconds.' : info)
+  $('#data').textContent = info
+  $('#privacyPolicy').hidden = !state?.privacyUrl
+  if (state?.privacyUrl) $('#privacyPolicy').href = state.privacyUrl
+  $('#fallback').textContent = state?.didit
+    ? 'Skip gestures (Didit still requires a camera)'
+    : 'Verify without a camera'
+  $('#liveLink').hidden = !live || done
+  if (live && !done) {
+    $('#liveLink').href = state.url
+    $('#intro').textContent = 'Additional verification'
+    $('#prompt').textContent = 'Complete a liveness check'
+    $('#hint').textContent =
+      'Open Didit, follow the camera instructions, then return to check your result.'
+  } else $('#liveLink').removeAttribute('href')
+  if (!done && state?.didit && !live)
+    $('#hint').textContent = state.hint || 'A camera check follows this step.'
   $('#rules').textContent = quiet
     ? 'Wait for the browser check to finish.'
     : standard
@@ -103,7 +124,7 @@ function draw() {
       : 'Hold each requested pose until the check passes. Use the headphones to hear instructions.'
   $('#fallback').hidden = done || !state?.fallback || state.fallback === 'none'
   $('#fallback').disabled = busy
-  action.hidden = quiet && !done && !paused
+  action.hidden = quiet && !live && !done && !paused
   $('#provider').hidden = state?.method !== 'turnstile' || done || paused
   alt.hidden = done || !state?.swap
   alt.disabled = busy || requesting
@@ -119,6 +140,7 @@ function draw() {
         : state
           ? 'Enable camera'
           : 'Retry'
+  if (live && !done) action.textContent = 'Check result'
   claim.title = challenge.hidden
     ? 'Open challenge'
     : done
@@ -261,6 +283,14 @@ async function send(op, answer) {
       return
     }
     state = data
+    if (data.method === 'didit' || (data.method === 'turnstile' && stream)) {
+      paused = false
+      stop()
+      if (data.method === 'didit') {
+        if (op === 'decision') status('Still pending. Finish the check and try again.')
+      } else checkBrowser()
+      return
+    }
     if (turn !== current) return
     if (data.passed && stream) {
       $('#passed').hidden = false
@@ -370,6 +400,7 @@ function pause(message = 'Paused. Your camera is off.') {
 }
 action.onclick = () => {
   if (!state || state.token) reset()
+  else if (state.method === 'didit') send('decision')
   else if (['work', 'turnstile'].includes(state.method)) reset()
   else if (stream) pause()
   else start()
@@ -396,7 +427,7 @@ claim.onclick = () => {
   if (!challenge.hidden && (stream || state?.token)) return collapse()
   challenge.hidden = false
   draw()
-  if (['work', 'turnstile'].includes(state?.method)) return
+  if (['work', 'turnstile', 'didit'].includes(state?.method)) return
   if (!state?.token && !feedback.classList.contains('error')) status('Enable your camera to begin.')
   action.focus()
 }

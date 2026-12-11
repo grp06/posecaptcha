@@ -133,9 +133,16 @@ test('doctor reports setup errors without secrets and isolates production settin
   const setup = spawnSync(process.execPath, [cli, 'init', '--no-prompt'], { cwd, env })
   assert.equal(setup.status, 0)
   assert.deepEqual(run([]), [])
-  assert.deepEqual(run(['--production']), ['TypeSafe key', 'App origin', 'Shared store'])
+  assert.deepEqual(run(['--production']), [
+    'Turnstile keys',
+    'TypeSafe key',
+    'App origin',
+    'Shared store',
+  ])
   assert.deepEqual(
     run(['--production'], {
+      TURNSTILE_SITE_KEY: 'site',
+      TURNSTILE_SECRET_KEY: secret,
       TYPESAFE_API_KEY: secret,
       POSECAPTCHA_ORIGIN: 'https://example.com',
       UPSTASH_REDIS_REST_URL: 'https://redis.example.com',

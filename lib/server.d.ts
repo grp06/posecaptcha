@@ -15,6 +15,11 @@ export interface Config {
   challengeAfter: number
   blockAfter: number
   requireLiveness: boolean
+  action: string
+  protect: boolean
+  didit: boolean
+  privacyUrl: string
+  retentionMinutes: number
   localModel: boolean
   rounds: number
   threshold: number
@@ -40,7 +45,7 @@ export type ConfigInput = Partial<{
 export interface VerificationEvent {
   type: 'started' | 'frame' | 'blocked' | 'fallback' | 'passed' | 'rejected' | 'providerError'
   mode: Config['mode']
-  method: 'none' | 'blocked' | 'invisible' | 'standard' | 'absurd' | 'work' | 'turnstile'
+  method: 'didit' | 'none' | 'blocked' | 'invisible' | 'standard' | 'absurd' | 'work' | 'turnstile'
   elapsedMs: number
 }
 export interface Options {
@@ -79,3 +84,11 @@ export function nodeHandler(
   req: import('node:http').IncomingMessage,
   res: import('node:http').ServerResponse,
 ) => Promise<void>
+
+export function createVerificationGateway(
+  sites: Record<
+    string,
+    { secretHash: string; origin: string; action: string; config: ConfigInput }
+  >,
+  store?: Store,
+): (req: Request) => Promise<Response>

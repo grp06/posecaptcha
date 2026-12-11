@@ -6,7 +6,7 @@ The traffic light is exempt. You're the one being tested.
 
 poseCAPTCHA asks someone to raise a hand, look suspicious or eat an invisible sandwich. After they enable their camera, your server sends frames to TypeSafe's Jev image classifier. A passing pose earns a single-use token that your server checks when the form is submitted.
 
-Choose **Absurd**, **Standard**, **Invisible** or **Adaptive** in [Studio](#choose-a-mode). The demo uses our key. Your app uses its own key for image checks. A new install starts with one round and 25 editable poses. **Keep your existing abuse defenses.** A recording or virtual camera can pass this check.
+Choose **Absurd**, **Standard**, **Invisible** or **Adaptive** in [Studio](#choose-a-mode). The demo uses our key. Your app uses its own key for image checks. New installs start with an Adaptive localhost preview that works without keys. The game includes 25 editable poses. **Keep your existing abuse defenses.** A recording or virtual camera can pass this check.
 
 ## Installation
 
@@ -16,23 +16,42 @@ Run this from your app directory with Node 22.15+ and npm or pnpm.
 npx posecaptcha init
 ```
 
-1. Enter a [TypeSafe API key](https://console.typesafe.ai/) at the hidden prompt. Press Enter to skip it and configure the key later. The installer keeps the key in the gitignored `.env.local` file.
-2. Studio opens in your browser. Choose a mode, click **Save changes**, then try **Playground**. Press Ctrl+C in the terminal when you're done.
-3. In Next.js App Router, start your dev server and visit `/posecaptcha-example`. Try submitting before completing a pose. You should get a 403. Complete a pose and submit again to see `{"verified":true}`.
-4. Add the [widget and server check](#nextjs-app-router) to your own form. The example page only protects its own test action.
+1. Studio opens automatically. Choose **Try a check**, then **Start trial**. No key is needed for the local browser preview.
+2. In Next.js App Router, run your dev server and visit `/posecaptcha-example`. Complete a check and submit to see `{"verified":true}`.
+3. Use **Setup** to connect your own form and check production requirements. Keep the local Studio terminal open while you edit. Press Ctrl+C when done.
 
 In pnpm projects you can also use `pnpm dlx posecaptcha init`. The installer checks the package manager declaration, lockfiles and workspace configuration. In a monorepo, run it inside the app package.
 
 | Command | What it does |
 | --- | --- |
-| `npx posecaptcha init --no-studio` | Set up the project and prompt for a key without opening Studio |
-| `npx posecaptcha init --no-prompt` | Set up files without asking for a key or starting a server |
+| `npx posecaptcha init --no-studio` | Install the project without opening Studio |
+| `npx posecaptcha init --no-prompt` | Set up files without starting a server |
 | `npx posecaptcha studio` | Reopen the local editor and Playground |
 | `npx posecaptcha doctor` | Check the installed package, widget files, settings, route and key locally |
 | `npx posecaptcha doctor --production` | Check the default production setup using server environment variables |
 | `npx posecaptcha dev` | Start a Vite app with the challenge API attached |
 
 Studio skips automatic startup in CI. Add `--json` to either doctor command for machine-readable results. The command exits with status 1 if a check fails. It makes no network requests, prints no key values and cannot verify credentials, connectivity or your application's authorization logic.
+
+### Connect a form
+
+For a new Next.js App Router installation, try the example first. Then list your forms and preview the edits for one of them.
+
+```sh
+npx posecaptcha protect
+npx posecaptcha protect app/signup/page.tsx
+npx posecaptcha protect app/signup/page.tsx --apply
+```
+
+The last command adds the widget, puts a one-use guard at the start of the matching POST handler and binds the generated issuer to the form action. Review the diff and run your app's tests. The sample endpoint no longer accepts those proofs. A previously installed or customized issuer may need a manual integration.
+
+Automatic edits target one unambiguous native POST form with a literal local API route, a named async POST function and a form-data request. They skip dynamic paths, custom submit handlers, server actions and ambiguous matches. Discovery checks up to 400 JS/TS files under app, src, components and pages. For everything else, open **Setup**, pick a form, then choose **Copy agent prompt**. Always test the real handler before deploying. A widget on its own cannot protect a write.
+
+### What the local preview does
+
+New configs select Adaptive and require Turnstile on every production path. With neither Turnstile key set, on a loopback origin outside production and Vercel, the protected preset provides a labeled proof-of-work preview. A missing camera key also keeps this preview camera-free. Adding only one Turnstile key fails closed. External liveness disables the preview. Existing configs keep their previous behavior until you change them.
+
+To test camera checks locally, run `npx posecaptcha init --key` and enter your [TypeSafe key](https://console.typesafe.ai/) privately. Select Standard or simulate medium risk in Playground. For production, set both Turnstile keys, the exact origin and shared storage. Configure your TypeSafe key for camera paths or use a custom judge. The Setup checklist inspects local files and variable presence. It cannot attest to remote settings, endpoint protection or successful provider calls.
 
 ## Install with an agent
 
@@ -82,7 +101,7 @@ Preserve my other settings. Run npx posecaptcha doctor --json, then
 start npx posecaptcha studio so I can try the saved questions.
 ```
 
-The server picks one random pose from each enabled difficulty level, easiest first. For example, if levels 1, 2 and 3 are enabled for two rounds, a level 3 question won't appear.
+In Absurd mode the server picks one random pose from each enabled difficulty level, easiest first. For example, if levels 1, 2 and 3 are enabled for two rounds, a level 3 question won't appear.
 
 ## Add it to your app
 
@@ -90,7 +109,7 @@ The server picks one random pose from each enabled difficulty level, easiest fir
 
 Run your usual dev command and visit `/posecaptcha-example`. Both `localhost` and `127.0.0.1` work in development. Use the same address throughout a challenge. The installer creates a working example page, a challenge handler at `/api/posecaptcha`, a sample protected POST route, the widget files in `public/posecaptcha/` and a config file in your project root. Commit the assets and config. Never commit keys.
 
-To use it in an existing form, put the component inside the form. It adds a hidden field named `posecaptcha` after a successful challenge.
+For manual integration, set `action` in your config to a unique label for this route, for example `/api/submit`. The generated issuer reads that value. For an existing form, put the component inside the form. It adds a hidden field named `posecaptcha` after a successful challenge.
 
 ```tsx
 import { PoseCaptcha } from 'posecaptcha'
@@ -111,7 +130,7 @@ Verify the token **inside the route that performs the protected action**. This e
 import { createPoseCaptcha } from 'posecaptcha/server'
 import config from '../../../posecaptcha.config.json'
 
-const captcha = createPoseCaptcha({ config })
+const captcha = createPoseCaptcha({ config, action: config.action })
 
 export async function POST(request: Request) {
   const form = await request.formData()
@@ -151,7 +170,7 @@ Open **Modes** in Studio, choose a mode and click **Save changes**. Restart your
 | Invisible | A browser check starts automatically without camera access. Turnstile may request interaction. | Choose proof of work or Turnstile. Neither requires a TypeSafe key. |
 | Adaptive | The server chooses a browser check, gestures, or a block. | Supply a trusted client ID or session. Configure start limits and optionally a server risk callback. |
 
-Try a camera-free setup by skipping the key prompt, choosing Invisible and saving. Proof of work asks a worker to solve a fresh SHA-256 puzzle at 13, 15 or 17 bits. It adds cost for every visitor, including bots. A fast machine can do this cheaply. On slow devices it can time out after 30 seconds.
+Choose Invisible and save for a camera-free browser check. The protected preset requires Turnstile outside preview. Disable the protected preset only for experiments with proof of work. Proof of work asks a worker to solve a fresh SHA-256 puzzle at 13, 15 or 17 bits. It adds cost for every visitor, including bots. A fast machine can do this cheaply. On slow devices it can time out after 30 seconds.
 
 **Camera alternatives are opt-in.** Anyone can select the alternative, even after starting a pose. Choose one that meets your requirements. For [Turnstile](https://developers.cloudflare.com/turnstile/get-started/server-side-validation/), set `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` on the server, register the hostname, and allow `https://challenges.cloudflare.com` in your script, frame and connection policies. Only the site key is public. The server checks success, hostname, action and a fresh challenge value. Test keys with placeholder Siteverify metadata cannot satisfy those checks.
 
@@ -183,7 +202,7 @@ Hand tracking checks framing and steadiness on the device. The widget blacks out
 
 To use a self-hosted classifier, pass `judge: async (jpeg, question) => score` to `createPoseCaptcha`. Return a number from 0 to 1 for the full `question.judge` criteria. With this hook, your server controls image processing. Studio and doctor assume the stock TypeSafe integration.
 
-For a separate liveness provider, implement `verifyLiveness(request, { action, startedAt })` on the server. Look up a fresh, single-use provider result tied to the current session and action. Return exactly `true` only after verifying that result. Supplying the callback enforces it on every path, including alternatives. Enable **Require a verified liveness result** to fail closed if the callback is missing. The package does not perform that external check for you. Studio has no access to your application callbacks.
+For a separate liveness provider, implement `verifyLiveness(request, { action, startedAt })` on the server. Look up a fresh, single-use provider result tied to the current session and action. Return exactly `true` only after verifying that result. Supplying the callback enforces it on every path, including alternatives. Enable **Require a verified liveness result** to fail closed if the callback is missing. For the custom callback, your app performs the external check. The built-in Didit option is described below. Studio has no access to your application callbacks.
 
 ### Measure before deploying
 
@@ -205,7 +224,7 @@ Settings control rounds, consecutive matches, probability threshold, sample inte
 
 | Symptom | What to check |
 | --- | --- |
-| Studio says the key is missing | Run `npx posecaptcha init` again, enter the key privately, then restart the dev server. |
+| Studio says the key is missing | Run `npx posecaptcha init --key`, enter the key privately, then restart the dev server. |
 | The example returns 403 | Submit after completing the pose. Stay on the same scheme, host and port. A used token or one older than 90 seconds needs a new challenge. |
 | The camera is blocked | Use HTTPS or localhost and grant the site camera access. Check any iframe permissions policy. |
 | A changed pose never appears | Save in Studio, check the number of rounds and active levels, then restart or redeploy the app. |
@@ -226,6 +245,32 @@ Set these server variables in your deployment environment.
 Use HTTPS and allow same-origin camera access. Set `NODE_ENV=production` when self-hosting. Production and Vercel fail closed without shared storage. Local development uses memory. A custom store needs atomic `take` (get and delete), `put` with expiry and atomic `count` with expiry. Use independent stores for unrelated deployments.
 
 The defaults allow 75 frame submissions and 30 non-frame requests per minute per IP on Vercel. Elsewhere provide a trusted `clientId(request)` on the issuer or all visitors share one bucket. The default daily budget is 1,500 image attempts per action, reset at midnight UTC. This limits requests. Actual charges depend on provider pricing and input size. Add upstream limits for requests, bodies and spending.
+
+### Hosted verification
+
+An operator can run a shared verifier for multiple sites. The package includes the server and a client. The public game does not grant access to a hosted account. Host the example in `api/hosted.js` over HTTPS or mount `createVerificationGateway(sites)` on a Fetch-compatible POST route. Configure Redis, TypeSafe, Turnstile and request limits on the host. Each site origin must be registered with Turnstile. The deployment endpoint returns 404 unless the operator supplies `POSECAPTCHA_SITES`.
+
+The operator runs this command with the site's exact origin, protected action and gateway endpoint.
+
+```sh
+npx posecaptcha site https://shop.example /api/signup https://checks.example/api/hosted
+```
+
+It creates a private directory under the operator's home. Merge the object in `site.json` into the gateway's `POSECAPTCHA_SITES` JSON, including each site's policy and privacy URL. Install the four values from `client.env` as server secrets on the customer app. Never publish that file. The app's browser still uses its same-origin endpoint. Its server sends the site key, secret, action, exact origin, challenge data and only the verification cookie to the gateway over HTTPS. Session and client IDs are hashed before forwarding. The host applies its own protected policy. Test policies in the actual app because Studio previews local settings only.
+
+One registration covers one origin and action. For rotation, provision a new pair, migrate the client and remove the old entry. Enforce quotas, redact authorization headers and exclude challenge payloads and provider links from logs. Never configure a client to point at an untrusted operator. The operator processes camera frames on the site's behalf. The package does not operate a public subscription service.
+
+### Optional Didit liveness
+
+In Modes, turn on **Require Didit liveness** only after configuring `DIDIT_API_KEY` and `DIDIT_WORKFLOW_ID` for a dedicated live, liveness-only workflow. The server creates a [Didit session](https://docs.didit.me/sessions-api/create-session) after the base check. Visitors open Didit in a new tab, complete its camera flow, then return and choose **Check result**. The server retrieves the [decision](https://docs.didit.me/sessions-api/retrieve-session) itself. It checks the session, workflow, random reference, live environment, overall approval and each liveness result. A pending decision rotates the ticket. The original ten-minute challenge deadline still applies.
+
+This optional setting applies to every path. It requires camera access even if someone skips the hand gestures. Offer a separately reviewed accessible route before enabling it. Confirm the workflow's consent, billing, retention and deletion policies. Sandbox responses and browser redirect parameters cannot issue a production proof. The custom callback setting is independent and requires your own server implementation.
+
+### Trial data and review
+
+Set your HTTPS privacy notice and Studio retention window in Settings. Results expire from local memory after 60 minutes by default, at 100 trials or on shutdown. Clear results to remove them sooner. Exported files and external provider retention are separate. Run `npx posecaptcha benchmark posecaptcha-trials.json` to summarize labeled live, still, recorded and synthetic inputs. It reports denominator, error rate and p95 pass time. Missing samples yield null. A trial that uses an alternative does not count as a camera attempt. Record device, light, sample sizes and failures. Treat manual labels as exploratory data.
+
+Before relying on this for sensitive actions, commission an independent review of the server guard, origin and session bindings, replay protection, provider failures, gateway tenant separation and accessibility. Validate with consenting participants and authorized test media. Publish the measured results and scope before making any claims about spoof resistance.
 
 ## Security
 

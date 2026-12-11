@@ -1,3 +1,4 @@
+import { projectInfo } from '../bin/readiness.js'
 import { trackingAsset } from '../bin/tracking.js'
 import { createServer } from 'node:http'
 import { dirname, join } from 'node:path'
@@ -16,6 +17,13 @@ export async function studio(file) {
   let saving = false
   const previews = new Map()
   const trials = []
+  function expire() {
+    const cutoff = Date.now() - config.retentionMinutes * 60000
+    while (trials.at(-1)?.at <= cutoff) trials.pop()
+    for (const id of previews.keys())
+      if (!trials.some((t) => id.endsWith(':' + t.id))) previews.delete(id)
+  }
+  setInterval(expire, 30000).unref()
   const types = {
     mjs: 'text/javascript',
     wasm: 'application/wasm',
@@ -45,6 +53,13 @@ export async function studio(file) {
       return send(403, { error: 'Invalid host' })
     const origin = 'http://' + host
     const url = new URL(req.url, origin)
+    if (url.pathname === '/project' && req.method === 'GET') {
+      try {
+        return send(200, projectInfo(dirname(file), config))
+      } catch {
+        return send(400, { error: 'Check package.json and app directory.' })
+      }
+    }
     if (url.pathname === '/api/posecaptcha') {
       // Simulation is local to this preview server. The installed API ignores these headers.
       const simulation = req.headers['x-studio-risk']
@@ -54,6 +69,7 @@ export async function studio(file) {
       const cacheKey = origin + ':' + (risk || 'auto') + ':' + (trial?.id || '')
       if (!previews.has(cacheKey)) {
         const captcha = createPoseCaptcha({
+          localOnly: true,
           config,
           origin,
           action: 'studio',
@@ -63,6 +79,7 @@ export async function studio(file) {
           onEvent(event) {
             if (!trial || trial.outcome) return
             if (event.type === 'started') {
+              trial.camera = ['standard', 'absurd'].includes(event.method)
               trial.mode = event.mode
               trial.starts++
             }
@@ -82,7 +99,12 @@ export async function studio(file) {
       return previews.get(cacheKey)(req, res)
     }
     if (url.pathname === '/trials') {
-      if (req.method === 'GET') return send(200, trials)
+      expire()
+      if (req.method === 'GET')
+        return send(
+          200,
+          trials.map(({ at, ...row }) => row),
+        )
       if (
         req.method !== 'POST' ||
         req.headers.origin !== origin ||
@@ -115,6 +137,7 @@ export async function studio(file) {
         )
           return send(400, {})
         const trial = {
+          at: Date.now(),
           id: crypto.randomUUID(),
           mode: config.mode,
           sample,
@@ -142,7 +165,8 @@ export async function studio(file) {
         key: !!process.env.TYPESAFE_API_KEY,
         turnstile: !!(process.env.TURNSTILE_SITE_KEY && process.env.TURNSTILE_SECRET_KEY),
       })
-    if (url.pathname === '/defaults' && req.method === 'GET') return send(200, defaults())
+    if (url.pathname === '/defaults' && req.method === 'GET')
+      return send(200, { ...defaults(), action: config.action })
     if (url.pathname === '/config' && req.method === 'POST') {
       if (req.headers.origin !== origin || req.headers['content-type'] !== 'application/json')
         return send(403, { error: 'Invalid request' })
@@ -169,6 +193,7 @@ export async function studio(file) {
         await rename(temp, file)
         raw = text
         config = next
+        expire()
         previews.clear()
         return send(200, { ok: true })
       } catch (e) {

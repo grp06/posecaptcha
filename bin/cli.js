@@ -27,7 +27,26 @@ function create(file, text) {
   console.log('Created ' + file)
 }
 async function configure() {
-  create(configFile, JSON.stringify(defaults(), null, 2) + '\n')
+  create(
+    configFile,
+    JSON.stringify(
+      {
+        ...defaults(),
+        mode: 'adaptive',
+        protect: true,
+        invisibleCheck: 'turnstile',
+        fallback: 'turnstile',
+      },
+      null,
+      2,
+    ) + '\n',
+  )
+  if (!process.argv.includes('--key')) {
+    console.log(
+      'Try the localhost preview without keys. Run posecaptcha init --key to add TypeSafe.',
+    )
+    return
+  }
   if (
     json(configFile).mode === 'invisible' ||
     process.env.TYPESAFE_API_KEY ||
@@ -124,12 +143,13 @@ async function init() {
   write(target + '/.posecaptcha', pkg.version)
   if (next) {
     const rel = app === 'app' ? '../../../' : '../../../../'
+    const actionField = Object.hasOwn(json(configFile), 'action') ? 'config.action' : "'example'"
     create(
       api,
       `import {createPoseCaptcha} from 'posecaptcha/server'
 import config from '${rel}posecaptcha.config.json'
 export const runtime = 'nodejs'
-const captcha = createPoseCaptcha({config})
+const captcha = createPoseCaptcha({config,action:${actionField}})
 export const POST = captcha.handle
 `,
     )
@@ -137,7 +157,7 @@ export const POST = captcha.handle
       app + '/api/posecaptcha-example/route.' + ext,
       `import {createPoseCaptcha} from 'posecaptcha/server'
 import config from '${rel}posecaptcha.config.json'
-const captcha = createPoseCaptcha({config})
+const captcha = createPoseCaptcha({config,action:'example'})
 export async function POST(request${ts ? ': Request' : ''}){
   const data = await request.formData()
   if (!await captcha.verify(request, data.get('posecaptcha'))) {
@@ -196,6 +216,28 @@ export default nodeHandler(captcha.handle)
 }
 async function main() {
   const command = process.argv[2]
+  if (command === 'site') {
+    const { provision } = await import('./site.js')
+    const dir = provision(...process.argv.slice(3, 6))
+    console.log(
+      'Saved credentials outside your project in ' +
+        dir +
+        '. Add site.json to the operator registry and install client.env on the site server. Do not commit these files.',
+    )
+    return
+  }
+  if (command === 'protect') {
+    const { protect } = await import('./forms.js')
+    const file = process.argv.slice(3).find((v) => !v.startsWith('--'))
+    console.log(protect(file, process.argv.includes('--apply')))
+    return
+  }
+  if (command === 'benchmark') {
+    const { benchmark } = await import('../studio/metrics.js')
+    const rows = json(process.argv[3])
+    console.log(JSON.stringify(benchmark(rows), null, 2))
+    return
+  }
   if (command === 'doctor') {
     const { doctor } = await import('./doctor.js')
     return doctor({
@@ -229,7 +271,7 @@ async function main() {
     return
   }
   console.log(
-    'posecaptcha init                 Install and open Studio\n  --no-studio                    Skip Studio\n  --no-prompt                    Skip the key prompt and Studio\nposecaptcha doctor [--json] [--production]   Check setup offline\nposecaptcha studio               Edit settings locally\nposecaptcha dev                  Run Vite with the local API',
+    'posecaptcha init                 Install and open Studio (no key needed locally)\n  --key                          Prompt for TypeSafe key\nposecaptcha protect [file] [--apply]  Detect or connect one supported form\nposecaptcha benchmark <export.json>   Summarize labeled trials\nposecaptcha site <origin> <action> <gateway-url>   Provision hosted credentials\n  --no-studio                    Skip Studio\n  --no-prompt                    Skip the key prompt and Studio\nposecaptcha doctor [--json] [--production]   Check setup offline\nposecaptcha studio               Edit settings locally\nposecaptcha dev                  Run Vite with the local API',
   )
 }
 main().catch((error) => {

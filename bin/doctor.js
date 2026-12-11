@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { resolve } from 'node:path'
 import { parseEnv } from 'node:util'
+import { diditReady } from '../lib/didit.js'
 import { validate } from '../lib/config.js'
 
 const read = (file) => readFileSync(file, 'utf8')
@@ -104,9 +105,30 @@ export function doctor({ production, json }) {
     }
   }
   const env = { ...local, ...process.env }
+  const hosted = !!env.POSECAPTCHA_GATEWAY
+  const preview =
+    !production &&
+    config?.protect &&
+    !env.TURNSTILE_SITE_KEY &&
+    !env.TURNSTILE_SECRET_KEY &&
+    !config.didit &&
+    !config.requireLiveness
+  if (hosted)
+    check(
+      'Hosted verification',
+      env.POSECAPTCHA_GATEWAY.startsWith('https://') &&
+        env.POSECAPTCHA_SITE_KEY &&
+        env.POSECAPTCHA_SECRET?.length >= 32,
+      'Configure a valid HTTPS gateway, site key and server secret.',
+    )
+  if (!hosted && config?.didit)
+    check('Didit liveness', diditReady(env), 'Set DIDIT_API_KEY and DIDIT_WORKFLOW_ID.')
   if (
-    (config?.invisibleCheck === 'turnstile' && ['adaptive', 'invisible'].includes(config.mode)) ||
-    (config?.fallback === 'turnstile' && config.mode !== 'invisible')
+    !hosted &&
+    !preview &&
+    (config?.protect ||
+      (config?.invisibleCheck === 'turnstile' && ['adaptive', 'invisible'].includes(config.mode)) ||
+      (config?.fallback === 'turnstile' && config.mode !== 'invisible'))
   )
     check(
       'Turnstile keys',
@@ -119,7 +141,7 @@ export function doctor({ production, json }) {
       existsSync(assets + 'tracking/hand.task'),
       'Install the pinned hand.task model or disable local-only loading in Studio.',
     )
-  if (config?.mode !== 'invisible')
+  if (!hosted && !preview && config?.mode !== 'invisible')
     check(
       'TypeSafe key',
       env.TYPESAFE_API_KEY?.trim(),
@@ -146,7 +168,7 @@ export function doctor({ production, json }) {
     )
   const redisUrl = env.UPSTASH_REDIS_REST_URL || env.KV_REST_API_URL
   const token = env.UPSTASH_REDIS_REST_TOKEN || env.KV_REST_API_TOKEN
-  if (production || redisUrl || token)
+  if (!hosted && (production || redisUrl || token))
     check(
       'Shared store',
       redisUrl?.startsWith('https://') && URL.canParse(redisUrl) && token?.trim(),

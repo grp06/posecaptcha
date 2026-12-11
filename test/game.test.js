@@ -477,3 +477,33 @@ test('Studio separates camera trials from browser alternatives and excludes unfi
   assert.equal(m['Median pass'], '2.0s')
   assert.equal(m['Est. cost per pass'], '$0.0033')
 })
+
+test('protected camera success waits for Turnstile before issuing a proof', async (t) => {
+  const previous = process.env
+  process.env = { TURNSTILE_SITE_KEY: 'site', TURNSTILE_SECRET_KEY: 'test' }
+  t.after(() => {
+    process.env = previous
+  })
+  t.mock.timers.enable({ apis: ['Date'], now: 100000 })
+  const c = client({
+    config: { mode: 'standard', difficulty: 'easy', protect: true, invisibleCheck: 'turnstile' },
+  })
+  let s = await c.send('start')
+  for (let n = 0; n < 4; n++) {
+    t.mock.timers.tick(1500)
+    s = await c.send('frame', s.ticket, jpeg())
+    assert(!s.token)
+  }
+  assert.equal(s.method, 'turnstile')
+  t.mock.method(globalThis, 'fetch', async () =>
+    Response.json({
+      success: true,
+      hostname: 'example.test',
+      action: 'posecaptcha',
+      cdata: s.challenge,
+    }),
+  )
+  const done = await answer(c, s, 'provider-token')
+  assert(await c.server.verify(c.request(), done.token))
+  assert(!(await c.server.verify(c.request(), done.token)))
+})
