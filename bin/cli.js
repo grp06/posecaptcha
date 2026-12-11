@@ -50,7 +50,9 @@ async function configure() {
   if (!key) return
   if (!/^[A-Za-z0-9_.:-]{10,512}$/.test(key))
     throw new Error('Set the key directly in your server environment.')
-  const tracked = spawnSync('git', ['ls-files', '--error-unmatch', '.env.local'], { stdio: 'ignore' })
+  const tracked = spawnSync('git', ['ls-files', '--error-unmatch', '.env.local'], {
+    stdio: 'ignore',
+  })
   if (tracked.status === 0) throw new Error('Refusing to save a key in a tracked .env.local')
   if (!exists('.gitignore') || !read('.gitignore', 'utf8').split('\n').includes('.env.local'))
     write('.gitignore', '\n.env.local\n', { flag: 'a' })
@@ -59,6 +61,38 @@ async function configure() {
   write('.env.local', '\nTYPESAFE_API_KEY=' + key + '\n', { flag: 'a', mode: 0o600 })
   chmodSync('.env.local', 0o600)
 }
+function usePnpm() {
+  // npx reports npm even when launched inside a pnpm workspace.
+  for (let dir = root; ; dir = dirname(dir)) {
+    const file = resolve(dir, 'package.json')
+    const manager = exists(file) && json(file).packageManager?.split('@')[0]
+    if (manager === 'npm' || manager === 'pnpm') return manager === 'pnpm'
+    if (exists(resolve(dir, 'pnpm-lock.yaml')) || exists(resolve(dir, 'pnpm-workspace.yaml')))
+      return true
+    if (exists(resolve(dir, 'package-lock.json')) || exists(resolve(dir, '.git'))) break
+    if (dir === dirname(dir)) break
+  }
+  return process.env.npm_config_user_agent?.startsWith('pnpm/')
+}
+
+function installDependency() {
+  const spec = 'posecaptcha@' + pkg.version
+  const pnpm = usePnpm()
+  const command = pnpm ? 'pnpm' : 'npm'
+  const args = pnpm ? ['add', spec] : ['install', '--save', spec, '--no-fund', '--no-audit']
+  if (pnpm && exists('pnpm-workspace.yaml')) args.push('--workspace-root')
+  const result = spawnSync(command, args, { stdio: 'inherit', shell: process.platform === 'win32' })
+  if (result.error?.code === 'ENOENT')
+    throw new Error('Install ' + command + ' and run init again.')
+  if (result.status !== 0) throw new Error(command + ' dependency installation failed.')
+}
+
+async function launchStudio() {
+  if (exists('.env.local')) process.loadEnvFile('.env.local')
+  const { studio } = await import('../studio/server.js')
+  return studio(resolve(configFile))
+}
+
 async function init() {
   if (!exists('package.json')) throw new Error('Run init from an application with package.json.')
   const project = json('package.json')
@@ -81,13 +115,7 @@ async function init() {
     )
   )
     throw new Error('Existing posecaptcha route. Nothing overwritten.')
-  if (!deps.posecaptcha) {
-    const spec = 'posecaptcha@' + pkg.version
-    const result = spawnSync('npm', ['install', '--save', spec, '--no-fund', '--no-audit'], {
-      stdio: 'inherit',
-    })
-    if (result.status !== 0) throw new Error('Dependency installation failed.')
-  }
+  if (!deps.posecaptcha) installDependency()
   await configure()
   cpSync(new URL('../public/posecaptcha/', import.meta.url), target, { recursive: true })
   write(target + '/.posecaptcha', pkg.version)
@@ -145,20 +173,29 @@ export default nodeHandler(captcha.handle)
         : 'Mount the default export from posecaptcha.server.mjs on POST /api/posecaptcha before any body parser.',
     )
   }
-  console.log("Use <PoseCaptcha /> from 'posecaptcha' or mountPoseCaptcha from 'posecaptcha/browser'.")
   console.log(
-    'Run npx posecaptcha studio to edit poses. Check the server proof inside your protected action. Production requires a shared store.',
+    "Use <PoseCaptcha /> from 'posecaptcha' or mountPoseCaptcha from 'posecaptcha/browser'.",
   )
+  console.log(
+    'Check the server proof inside your protected action. Production requires a shared store.',
+  )
+  if (
+    process.argv.includes('--no-studio') ||
+    process.argv.includes('--no-prompt') ||
+    (process.env.CI && process.env.CI !== 'false' && process.env.CI !== '0')
+  ) {
+    console.log('Run npx posecaptcha studio to edit poses and settings.')
+    return
+  }
+  console.log('Press Ctrl+C to stop Studio. Reopen it with npx posecaptcha studio.')
+  return launchStudio()
 }
 async function main() {
   const command = process.argv[2]
   if (command === 'init') return init()
-  if (exists('.env.local')) process.loadEnvFile('.env.local')
-  if (command === 'studio') {
-    const { studio } = await import('../studio/server.js')
-    return studio(resolve(configFile))
-  }
+  if (command === 'studio') return launchStudio()
   if (command === 'dev') {
+    if (exists('.env.local')) process.loadEnvFile('.env.local')
     const { createServer } = await import(createRequire(resolve('package.json')).resolve('vite'))
     const { default: handler } = await import(resolve('posecaptcha.server.mjs'))
     const vite = await createServer({
@@ -176,7 +213,7 @@ async function main() {
     return
   }
   console.log(
-    'posecaptcha init [--no-prompt]   Install in an existing app\nposecaptcha studio               Edit settings locally\nposecaptcha dev                  Run Vite with the local API',
+    'posecaptcha init                 Install and open Studio\n  --no-studio                    Skip Studio\n  --no-prompt                    Skip the key prompt and Studio\nposecaptcha studio               Edit settings locally\nposecaptcha dev                  Run Vite with the local API',
   )
 }
 main().catch((error) => {

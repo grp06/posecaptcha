@@ -13,7 +13,12 @@ function client(opts = {}) {
   async function send(op, ticket, body, headers = {}) {
     const res = await server.handle(
       request(
-        { 'x-pose-op': op, 'x-pose-ticket': ticket || '', 'content-type': 'image/jpeg', ...headers },
+        {
+          'x-pose-op': op,
+          'x-pose-ticket': ticket || '',
+          'content-type': 'image/jpeg',
+          ...headers,
+        },
         body,
       ),
     )
@@ -109,7 +114,10 @@ test('repeat bytes reset the streak and the daily cap blocks new calls', async (
 })
 test('a low score resets progress, five rounds cannot be skipped', async () => {
   const scores = [0.99, 0.2, 0.95, 0.98]
-  const { send } = client({ config: { rounds: 5, allowSwap: false }, judge: async () => scores.shift() })
+  const { send } = client({
+    config: { rounds: 5, allowSwap: false },
+    judge: async () => scores.shift(),
+  })
   let t = await send('start')
   assert.equal(t.swap, false)
   for (let i = 0; i < 4; i++) {
@@ -141,7 +149,78 @@ test('two independent server instances can share a store and respect the rate li
   const a = await send('frame', t.ticket, jpeg())
   const other = createPoseCaptcha({ store, config })
   const res = await other.handle(
-    request({ 'x-pose-op': 'frame', 'x-pose-ticket': a.ticket, 'content-type': 'image/jpeg' }, jpeg()),
+    request(
+      { 'x-pose-op': 'frame', 'x-pose-ticket': a.ticket, 'content-type': 'image/jpeg' },
+      jpeg(),
+    ),
   )
   assert.equal(res.status, 429)
+})
+
+test('Next development uses the browser loopback host and still binds proofs to that origin', async () => {
+  const saved = process.env
+  try {
+    process.env = { NODE_ENV: 'development' }
+    const server = createPoseCaptcha({ store: memoryStore(), judge: async () => 1 })
+    const host = '127.0.0.1:3000'
+    const local = 'http://' + host
+    const route = 'http://localhost:3000/api/posecaptcha'
+    let cookie = ''
+    const request = (origin, extra = {}, body) =>
+      new Request(route, {
+        method: 'POST',
+        headers: { host, origin, cookie, 'x-pose-op': 'start', ...extra },
+        body,
+      })
+    for (const wrong of [
+      'http://localhost:3000',
+      'https://127.0.0.1:3000',
+      'http://127.0.0.1:3001',
+      'https://else.test',
+    ])
+      assert.equal((await server.handle(request(wrong))).status, 403)
+    assert.equal(
+      (await server.handle(request('http://else.test:3000', { host: 'else.test:3000' }))).status,
+      403,
+    )
+    assert.equal(
+      (await server.handle(request('http://127.0.0.1:3001', { host: '127.0.0.1:3001' }))).status,
+      403,
+    )
+    const start = await server.handle(request(local))
+    assert.equal(start.status, 200)
+    cookie = start.headers.get('set-cookie').split(';')[0]
+    let state = await start.json()
+    for (let i = 0; i < 2; i++) {
+      if (i) await delay()
+      state = await (
+        await server.handle(
+          request(
+            local,
+            {
+              'x-pose-op': 'frame',
+              'x-pose-ticket': state.ticket,
+              'content-type': 'image/jpeg',
+            },
+            jpeg(),
+          ),
+        )
+      ).json()
+    }
+    assert(state.token)
+    assert.equal(
+      await server.verify(
+        request('http://localhost:3000', { host: 'localhost:3000' }),
+        state.token,
+      ),
+      false,
+    )
+    assert.equal(await server.verify(request(local), state.token), true)
+    process.env.POSECAPTCHA_ORIGIN = 'https://example.test'
+    assert.equal((await server.handle(request(local))).status, 403)
+    process.env = { NODE_ENV: 'production' }
+    assert.equal((await server.handle(request(local))).status, 403)
+  } finally {
+    process.env = saved
+  }
 })

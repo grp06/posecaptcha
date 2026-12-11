@@ -8,17 +8,21 @@ poseCAPTCHA asks you to do things like raise a hand, look mildly suspicious or e
 
 ## Installation
 
-From a project with Node 22.15+ and npm, run
+From your app directory with Node 22.15+ and npm, run
 
 ```sh
 npx posecaptcha init
 ```
 
-This installs [posecaptcha from npm](https://www.npmjs.com/package/posecaptcha). Use your own [TypeSafe API key](https://console.typesafe.ai/) when prompted, or pass `--no-prompt` and set `TYPESAFE_API_KEY` on your server. The installer writes a local key to the ignored `.env.local` file. The public demo's key stays on its server.
+The installer adds [posecaptcha](https://www.npmjs.com/package/posecaptcha), asks for your [TypeSafe API key](https://console.typesafe.ai/) and opens Studio in your browser. Save your settings, then press Ctrl+C in the terminal to stop Studio. The key stays in the ignored `.env.local` file. You can skip the prompt and set `TYPESAFE_API_KEY` on your server later.
+
+In a pnpm project, run the same command or `pnpm dlx posecaptcha init`. The installer checks the package manager declaration, lockfiles and workspace configuration to choose pnpm or npm. Run it inside the app you want to update.
+
+Use `--no-studio` to skip the dashboard. Use `--no-prompt` to skip both the key prompt and Studio. Studio also skips automatic startup in CI.
 
 ### Next.js App Router
 
-Run your usual dev command and visit `/posecaptcha-example`. The installer creates a working example page, a challenge handler at `/api/posecaptcha`, a sample protected POST route, the widget files in `public/posecaptcha/` and a config file in your project root. Commit the assets and config. Never commit keys.
+Run your usual dev command and visit `/posecaptcha-example`. Both `localhost` and `127.0.0.1` work in development. Use the same address throughout a challenge. The installer creates a working example page, a challenge handler at `/api/posecaptcha`, a sample protected POST route, the widget files in `public/posecaptcha/` and a config file in your project root. Commit the assets and config. Never commit keys.
 
 To use it in an existing form, put the component inside the form. It adds a hidden field named `posecaptcha` after a successful challenge.
 
@@ -76,7 +80,7 @@ For Node apps, mount the default export from the generated `posecaptcha.server.m
 npx posecaptcha studio
 ```
 
-Studio opens at [127.0.0.1:4190](http://127.0.0.1:4190). It runs on your computer. Add or disable poses, write hints and rejection messages, and group them by difficulty. Leave the visual check blank to judge the question and hint directly. For precise checks, describe what should be visible in a single frame.
+Run this command to reopen Studio. It runs on your computer at [127.0.0.1:4190](http://127.0.0.1:4190) by default. If that port is busy, Studio opens on a free port and prints the URL. To pick a port, set `POSECAPTCHA_STUDIO_PORT`. Add or disable poses, write hints and rejection messages, and group them by difficulty. Leave the visual check blank to judge the question and hint directly. For precise checks, describe what should be visible in a single frame.
 
 Settings control rounds, consecutive matches, probability threshold, sample interval, request limits, swapping, brand and color. The server draws a pose from each enabled level in ascending order until it reaches the requested number of rounds. Save to `posecaptcha.config.json`, test the saved settings in Playground, then restart or redeploy your app. Playground calls use your key and a separate local counter.
 
