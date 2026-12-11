@@ -423,3 +423,60 @@ h1,
     font-size: 28px;
   }
 }
+#fallback {
+  display: block;
+  margin: 12px auto 0;
+  color: #215dca;
+  text-decoration: underline;
+  font-size: 14px;
+  padding: 6px;
+}
+#target {
+  position: absolute;
+  inset: 8% 53% 15% 4%;
+  border: 3px dashed white;
+  border-radius: 20px;
+  box-shadow: 0 0 0 500px #1019277a;
+  pointer-events: none;
+}
+#target.right {
+  inset: 8% 4% 15% 53%;
+}
+.standard .grid,
+.quiet .grid,
+.quiet #portrait {
+  display: none;
+}
+.quiet .feed {
+  background: #f5f8fc;
+  aspect-ratio: auto;
+  min-height: 125px;
+  display: grid;
+  place-items: center;
+}
+.quiet #feedback {
+  position: static;
+  transform: none;
+  color: #223757;
+  background: none;
+  width: 100%;
+  text-align: center;
+}
+.quiet #feedback.error {
+  color: #922916;
+}
+.quiet #passed {
+  background: #164d40;
+}
+.quiet header {
+  min-height: 0;
+}
+.quiet footer:has(#action[hidden]) {
+  display: none;
+}
+#provider {
+  padding: 14px 0;
+}
+body.standard:has(#challenge:not([hidden])) {
+  padding-bottom: 92px;
+}

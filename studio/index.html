@@ -21,14 +21,95 @@
     </header>
     <main>
       <nav>
-        <button id="poses" class="active">Questions</button><button id="settings">Settings</button
-        ><button id="preview">Playground</button><small id="key"></small>
+        <button id="modes" class="active">Modes</button><button id="poses">Questions</button
+        ><button id="settings">Settings</button><button id="preview">Playground</button
+        ><button id="results">Results</button><small id="key"></small>
       </nav>
-      <section id="questions">
+      <section id="policy">
+        <h1>Verification mode</h1>
+        <p>Choose the check visitors see. Save to update your local app and Playground.</p>
+        <form id="modeForm">
+          <div id="cards">
+            <label
+              ><input type="radio" name="mode" value="invisible" /><b>Invisible</b
+              ><span>Run a browser check automatically. No camera.</span></label
+            >
+            <label
+              ><input type="radio" name="mode" value="standard" /><b>Standard</b
+              ><span>Follow a sequence of hand gestures on alternating sides.</span></label
+            >
+            <label
+              ><input type="radio" name="mode" value="adaptive" /><b>Adaptive</b
+              ><span>Start with a browser check. Ask for gestures as risk rises.</span></label
+            >
+            <label
+              ><input type="radio" name="mode" value="absurd" /><b>Absurd</b
+              ><span>Play the original game with your own questions and rounds.</span></label
+            >
+          </div>
+          <div class="settings">
+            <label data-for="invisible adaptive"
+              >Browser check<select name="invisibleCheck">
+                <option value="work">Proof of work</option>
+                <option value="turnstile">Cloudflare Turnstile</option>
+              </select></label
+            >
+            <label data-for="adaptive standard absurd"
+              >Camera alternative<select name="fallback">
+                <option value="none">Off</option>
+                <option value="turnstile">Cloudflare Turnstile</option>
+                <option value="work">Proof of work</option>
+              </select></label
+            >
+            <label id="difficulty"
+              >Difficulty<select name="difficulty">
+                <option value="easy">Easy · 2 gestures / 13 bits</option>
+                <option value="medium">Medium · 3 gestures / 15 bits</option>
+                <option value="hard">Hard · 4 gestures / 17 bits</option>
+              </select></label
+            >
+            <label data-for="adaptive"
+              >Require gestures after starts per minute<input
+                name="challengeAfter"
+                type="number"
+                min="0"
+                max="29"
+                required
+            /></label>
+            <label data-for="adaptive"
+              >Block after starts per minute<input
+                name="blockAfter"
+                type="number"
+                min="1"
+                max="30"
+                required
+            /></label>
+          </div>
+          <label class="toggle" data-for="adaptive standard"
+            ><input type="checkbox" name="localModel" /> Load the hand model only from
+            public/posecaptcha/tracking/hand.task</label
+          >
+          <p id="details"></p>
+          <p id="warning"></p>
+          <details>
+            <summary>Additional liveness check</summary>
+            <p>
+              Requires your server to verify a fresh, session-bound result with a separate provider.
+              Studio cannot run your server callback. Enabling this without one blocks verification.
+            </p>
+            <label class="toggle"
+              ><input type="checkbox" name="requireLiveness" /> Require a verified liveness result
+              on every path</label
+            >
+          </details>
+        </form>
+      </section>
+      <section id="questions" hidden>
         <div class="row">
           <h1>Questions</h1>
           <button id="add">+ Add pose</button>
         </div>
+        <p>These questions apply to Absurd mode.</p>
         <div id="groups"></div>
         <div class="split">
           <aside id="list"></aside>
@@ -58,9 +139,11 @@
       </section>
       <section id="options" hidden>
         <h1>Verification settings</h1>
-        <p>The game draws one pose from each active level, starting with the easiest.</p>
+        <p>
+          In Absurd mode the game draws one pose from each active level, starting with the easiest.
+        </p>
         <form id="controls">
-          <label>Rounds<input name="rounds" type="number" min="1" max="5" /></label>
+          <label>Absurd rounds<input name="rounds" type="number" min="1" max="5" /></label>
           <label
             >Passing probability<input name="threshold" type="number" min="0.5" max="1" step="0.01"
           /></label>
@@ -83,7 +166,7 @@
           <label>Widget name<input name="brand" maxlength="24" /></label>
           <label>Accent color<input type="color" name="color" /></label>
           <label class="toggle"
-            ><input name="allowSwap" type="checkbox" /> Allow a different pose</label
+            ><input name="allowSwap" type="checkbox" /> Allow a different Absurd pose</label
           >
         </form>
         <button id="restore">Restore default settings and poses</button>
@@ -104,7 +187,87 @@
           </ol>
           <p>You can edit questions and settings without a key.</p>
         </div>
-        <div id="frame"></div>
+        <form id="trial" class="settings">
+          <label
+            >Test input<select name="sample">
+              <option value="unlabeled">Unlabeled</option>
+              <option value="person">Live person</option>
+              <option value="photo">Still photo</option>
+              <option value="recording">Recording</option>
+              <option value="synthetic">Synthetic</option>
+            </select></label
+          >
+          <label
+            >Device<select name="device">
+              <option value="desktop">Desktop</option>
+              <option value="mobile">Mobile</option>
+              <option value="other">Other</option>
+            </select></label
+          >
+          <label
+            >Lighting<select name="lighting">
+              <option value="unknown">Unspecified</option>
+              <option value="normal">Normal</option>
+              <option value="dim">Dim</option>
+              <option value="backlit">Backlit</option>
+            </select></label
+          >
+          <label id="risk"
+            >Simulated risk<select name="risk">
+              <option value="auto">Automatic</option>
+              <option value="low">Low</option>
+              <option value="medium">Medium</option>
+              <option value="high">High</option>
+            </select></label
+          >
+          <button class="primary" id="begin">Start trial</button>
+          <button type="button" id="end" disabled>Mark as failed</button>
+        </form>
+        <p id="trialStatus" role="status">
+          Select labels before starting a trial. Starting again ends any unfinished trial.
+        </p>
+        <div id="frame" hidden></div>
+      </section>
+      <section id="report" hidden>
+        <div class="row">
+          <h1>Trial results</h1>
+          <button id="export">Export JSON</button>
+        </div>
+        <p>
+          Last 100 local trials, held in memory until Studio stops. Labels and manual failures are
+          self-reported. Unfinished trials are excluded from error rates.
+        </p>
+        <label
+          >Estimated cost per 1,000 frame requests (USD)<input
+            id="price"
+            type="number"
+            min="0"
+            step="any"
+            placeholder="Enter your rate"
+        /></label>
+        <div id="stats"></div>
+        <div class="table">
+          <table>
+            <thead>
+              <tr>
+                <th>Mode</th>
+                <th>Check</th>
+                <th>Input</th>
+                <th>Device</th>
+                <th>Light</th>
+                <th>Result</th>
+                <th>Time</th>
+                <th>Frames</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <p>
+          Time runs from the most recent challenge start to a server decision. Counts include
+          retries. A passing camera alternative is recorded separately from a gesture match.
+        </p>
+        <button id="clear">Clear results</button>
       </section>
       <footer>Local configuration · posecaptcha.config.json</footer>
     </main>

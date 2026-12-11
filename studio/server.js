@@ -1,4 +1,6 @@
+import { trackingAsset } from '../bin/tracking.js'
 import { createServer } from 'node:http'
+import { dirname, join } from 'node:path'
 import { once } from 'node:events'
 import { readFile, writeFile, rename } from 'node:fs/promises'
 import { spawn } from 'node:child_process'
@@ -13,7 +15,10 @@ export async function studio(file) {
   const port = Number(process.env.POSECAPTCHA_STUDIO_PORT || 4190)
   let saving = false
   const previews = new Map()
+  const trials = []
   const types = {
+    mjs: 'text/javascript',
+    wasm: 'application/wasm',
     js: 'text/javascript',
     html: 'text/html',
     css: 'text/css',
@@ -24,7 +29,7 @@ export async function studio(file) {
     res.setHeader('Cache-Control', 'no-store')
     res.setHeader(
       'Content-Security-Policy',
-      "default-src 'self'; frame-ancestors 'self'; object-src 'none'; base-uri 'none'",
+      "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://challenges.cloudflare.com; connect-src 'self' https://storage.googleapis.com https://challenges.cloudflare.com; frame-src 'self' https://challenges.cloudflare.com; frame-ancestors 'self'; object-src 'none'; base-uri 'none'",
     )
     res.setHeader('Permissions-Policy', 'camera=(self), microphone=()')
     const send = (code, body) => {
@@ -41,14 +46,102 @@ export async function studio(file) {
     const origin = 'http://' + host
     const url = new URL(req.url, origin)
     if (url.pathname === '/api/posecaptcha') {
-      if (!previews.has(origin)) {
-        const captcha = createPoseCaptcha({ config, origin, action: 'studio', store: db })
-        previews.set(origin, nodeHandler(captcha.handle))
+      // Simulation is local to this preview server. The installed API ignores these headers.
+      const simulation = req.headers['x-studio-risk']
+      const risk = ['low', 'medium', 'high'].includes(simulation) ? simulation : null
+      const id = req.headers['x-studio-trial']
+      const trial = trials.find((t) => t.id === id)
+      const cacheKey = origin + ':' + (risk || 'auto') + ':' + (trial?.id || '')
+      if (!previews.has(cacheKey)) {
+        const captcha = createPoseCaptcha({
+          config,
+          origin,
+          action: 'studio',
+          store: db,
+          risk: risk ? () => risk : undefined,
+          clientId: () => (risk ? cacheKey : origin),
+          onEvent(event) {
+            if (!trial || trial.outcome) return
+            if (event.type === 'started') {
+              trial.mode = event.mode
+              trial.starts++
+            }
+            if (event.type === 'frame') trial.frames++
+            if (event.type === 'providerError') trial.errors++
+            if (event.type === 'fallback') trial.fallback = true
+            trial.method = event.method
+            if (['passed', 'blocked', 'rejected'].includes(event.type)) {
+              trial.outcome = event.type
+              trial.elapsedMs = event.elapsedMs
+            }
+          },
+        })
+        if (previews.size >= 120) previews.clear()
+        previews.set(cacheKey, nodeHandler(captcha.handle))
       }
-      return previews.get(origin)(req, res)
+      return previews.get(cacheKey)(req, res)
+    }
+    if (url.pathname === '/trials') {
+      if (req.method === 'GET') return send(200, trials)
+      if (
+        req.method !== 'POST' ||
+        req.headers.origin !== origin ||
+        req.headers['content-type'] !== 'application/json'
+      )
+        return send(403, {})
+      const parts = []
+      let size = 0
+      for await (const b of req) {
+        if ((size += b.length) > 1024) return send(413, {})
+        parts.push(b)
+      }
+      let data
+      try {
+        data = JSON.parse(Buffer.concat(parts).toString())
+      } catch {
+        return send(400, {})
+      }
+      if (data?.op === 'clear') {
+        trials.length = 0
+        previews.clear()
+        return send(200, {})
+      }
+      if (data?.op === 'start') {
+        const { sample, device, lighting } = data
+        if (
+          !['person', 'recording', 'synthetic', 'photo', 'unlabeled'].includes(sample) ||
+          !['desktop', 'mobile', 'other'].includes(device) ||
+          !['normal', 'dim', 'backlit', 'unknown'].includes(lighting)
+        )
+          return send(400, {})
+        const trial = {
+          id: crypto.randomUUID(),
+          mode: config.mode,
+          sample,
+          device,
+          lighting,
+          starts: 0,
+          frames: 0,
+          errors: 0,
+        }
+        trials.unshift(trial)
+        if (trials.length > 100) trials.pop()
+        return send(200, trial)
+      }
+      const trial = trials.find((t) => t.id === data?.id)
+      if (!trial) return send(404, {})
+      if (trial.outcome) return send(200, trial)
+      if (data.op === 'denied') trial.denied = true
+      else if (['failed', 'abandoned'].includes(data.op)) trial.outcome = data.op
+      else return send(400, {})
+      return send(200, trial)
     }
     if (url.pathname === '/config' && req.method === 'GET')
-      return send(200, { config, key: !!process.env.TYPESAFE_API_KEY })
+      return send(200, {
+        config,
+        key: !!process.env.TYPESAFE_API_KEY,
+        turnstile: !!(process.env.TURNSTILE_SITE_KEY && process.env.TURNSTILE_SECRET_KEY),
+      })
     if (url.pathname === '/defaults' && req.method === 'GET') return send(200, defaults())
     if (url.pathname === '/config' && req.method === 'POST') {
       if (req.headers.origin !== origin || req.headers['content-type'] !== 'application/json')
@@ -85,17 +178,24 @@ export async function studio(file) {
       }
     }
     const path = url.pathname === '/' ? '/index.html' : url.pathname
+    const asset =
+      path === '/posecaptcha/tracking/hand.task' && config.localModel
+        ? join(dirname(file), 'public/posecaptcha/tracking/hand.task')
+        : path.startsWith('/posecaptcha/tracking/') &&
+          trackingAsset(path.slice('/posecaptcha/tracking/'.length))
     if (
-      !/^\/(index.html|studio.js|studio.css|posecaptcha\/(index.html|app.js|style.css|seal.svg|signal.png))$/.test(
+      !asset &&
+      !/^\/(index.html|studio.js|studio.css|metrics.js|posecaptcha\/(index.html|app.js|work.js|tracker.js|style.css|seal.svg|signal.png))$/.test(
         path,
       )
     )
       return send(404, {})
     try {
       const body = await readFile(
-        new URL((path.startsWith('/posecaptcha/') ? '../public' : '.') + path, import.meta.url),
+        asset ||
+          new URL((path.startsWith('/posecaptcha/') ? '../public' : '.') + path, import.meta.url),
       )
-      res.writeHead(200, { 'content-type': types[path.split('.').pop()] })
+      res.writeHead(200, { 'content-type': types[path.split('.').pop()] || 'text/plain' })
       res.end(body)
     } catch {
       send(404, {})

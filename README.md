@@ -6,7 +6,7 @@ The traffic light is exempt. You're the one being tested.
 
 poseCAPTCHA asks someone to raise a hand, look suspicious or eat an invisible sandwich. After they enable their camera, your server sends frames to TypeSafe's Jev image classifier. A passing pose earns a single-use token that your server checks when the form is submitted.
 
-The demo uses our key. Your app uses yours. A new install starts with one round and 25 editable poses. **Keep your existing abuse defenses.** A recording or virtual camera can pass this check.
+Choose **Absurd**, **Standard**, **Invisible** or **Adaptive** in [Studio](#choose-a-mode). The demo uses our key. Your app uses its own key for image checks. A new install starts with one round and 25 editable poses. **Keep your existing abuse defenses.** A recording or virtual camera can pass this check.
 
 ## Installation
 
@@ -17,7 +17,7 @@ npx posecaptcha init
 ```
 
 1. Enter a [TypeSafe API key](https://console.typesafe.ai/) at the hidden prompt. Press Enter to skip it and configure the key later. The installer keeps the key in the gitignored `.env.local` file.
-2. Studio opens in your browser. Edit a question, click **Save changes**, then try **Playground**. Press Ctrl+C in the terminal when you're done.
+2. Studio opens in your browser. Choose a mode, click **Save changes**, then try **Playground**. Press Ctrl+C in the terminal when you're done.
 3. In Next.js App Router, start your dev server and visit `/posecaptcha-example`. Try submitting before completing a pose. You should get a 403. Complete a pose and submit again to see `{"verified":true}`.
 4. Add the [widget and server check](#nextjs-app-router) to your own form. The example page only protects its own test action.
 
@@ -140,6 +140,57 @@ const unmount = mountPoseCaptcha(document.querySelector('#verification'), {
 
 For Node apps, mount the default export from the generated `posecaptcha.server.mjs` on `POST /api/posecaptcha` before body parsing. It accepts Node HTTP requests. The named `captcha` export exposes `verify(webRequest, token)` and `handle(webRequest)` for Fetch API servers. Run the server in production alongside your frontend, serve the widget files at `/posecaptcha/`, and use the same origin for both. A static frontend alone cannot verify challenges.
 
+## Choose a mode
+
+Open **Modes** in Studio, choose a mode and click **Save changes**. Restart your app or redeploy to load the saved JSON. The widget and protected action must share the same server policy. A browser cannot pick a weaker mode.
+
+| Mode | What visitors see | What to configure |
+| --- | --- | --- |
+| Absurd | One random prompt per round, starting at the easiest enabled level. The public game always plays five. | Edit the 25 starter prompts in Questions. Change rounds and swaps in Settings. |
+| Standard | Two, three or four distinct hand gestures. The target switches sides after each successful gesture. | Set difficulty to easy, medium or hard. Use a TypeSafe key or a custom server judge. |
+| Invisible | A browser check starts automatically without camera access. Turnstile may request interaction. | Choose proof of work or Turnstile. Neither requires a TypeSafe key. |
+| Adaptive | The server chooses a browser check, gestures, or a block. | Supply a trusted client ID or session. Configure start limits and optionally a server risk callback. |
+
+Try a camera-free setup by skipping the key prompt, choosing Invisible and saving. Proof of work asks a worker to solve a fresh SHA-256 puzzle at 13, 15 or 17 bits. It adds cost for every visitor, including bots. A fast machine can do this cheaply. On slow devices it can time out after 30 seconds.
+
+**Camera alternatives are opt-in.** Anyone can select the alternative, even after starting a pose. Choose one that meets your requirements. For [Turnstile](https://developers.cloudflare.com/turnstile/get-started/server-side-validation/), set `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` on the server, register the hostname, and allow `https://challenges.cloudflare.com` in your script, frame and connection policies. Only the site key is public. The server checks success, hostname, action and a fresh challenge value. Test keys with placeholder Siteverify metadata cannot satisfy those checks.
+
+### Adaptive routing
+
+With a trusted identifier, the first three starts per minute use the browser check, starts four through ten require gestures, and further starts are blocked until the next minute. These defaults use fixed minute windows. A missing identifier defaults to gestures unless your risk callback explicitly returns low. A medium decision requires gestures and a high decision blocks. A low decision cannot override the rate thresholds.
+
+```js
+// Share this server module between the widget handler and protected endpoint.
+// readSessionId and assessRisk come from your application.
+export const captcha = createPoseCaptcha({
+  config: { ...config, mode: 'adaptive', challengeAfter: 3, blockAfter: 10 },
+  action: 'signup',
+  session: request => readSessionId(request),
+  risk: (request, { starts }) => assessRisk(request, starts), // 'low', 'medium' or 'high'
+  onEvent: ({ type, mode, method, elapsedMs }) => {
+    console.info({ type, mode, method, elapsedMs })
+  }
+})
+```
+
+If you provide `session`, return a stable, server-validated session ID on every request. Missing sessions fail closed. Otherwise use `clientId` from a trusted proxy or Vercel's platform IP. Never take risk or identity from an unverified browser header. Events omit images, answers, tokens and identifiers.
+
+### Hand tracking and additional checks
+
+The installer copies the [MediaPipe](https://ai.google.dev/edge/mediapipe/solutions/vision/hand_landmarker/web_js) runtime and its license into the widget assets. The browser loads it only when someone enables gesture capture. Serve WASM as `application/wasm` and allow `'wasm-unsafe-eval'` in your script policy. By default the browser can fetch the [pinned hand model](https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task) from Google Storage. To serve it yourself, place that file at `public/posecaptcha/tracking/hand.task` and enable local-only loading in Modes. The browser checks its SHA-256 digest. The widget's connection policy blocks the runtime's separate logging endpoint.
+
+Hand tracking checks framing and steadiness on the device. The widget blacks out pixels beyond a padded rectangle around the hand. The rectangle can include other details, including a face behind the hand. If tracking fails, capture stops. Jev checks the requested gesture and side on the server. The server uses its own sequence and never accepts a browser's landmark verdict.
+
+To use a self-hosted classifier, pass `judge: async (jpeg, question) => score` to `createPoseCaptcha`. Return a number from 0 to 1 for the full `question.judge` criteria. With this hook, your server controls image processing. Studio and doctor assume the stock TypeSafe integration.
+
+For a separate liveness provider, implement `verifyLiveness(request, { action, startedAt })` on the server. Look up a fresh, single-use provider result tied to the current session and action. Return exactly `true` only after verifying that result. Supplying the callback enforces it on every path, including alternatives. Enable **Require a verified liveness result** to fail closed if the callback is missing. The package does not perform that external check for you. Studio has no access to your application callbacks.
+
+### Measure before deploying
+
+In Playground choose an input label, device and lighting, then start a trial. In Adaptive you can also simulate a risk decision locally. Mark a failed attempt explicitly. Leaving an unfinished trial counts as abandonment. Results shows the last 100 local trials, including completion, median time to pass, camera denials, provider errors, and frame requests. Enter your rate to estimate frame costs per pass. Export JSON before stopping Studio. It keeps trial data in memory only.
+
+Test consenting people in different lighting and on different devices. Separately label authorized still-image, recorded and synthetic test inputs. Only completed camera trials count toward live rejection and spoof acceptance. A manual failure can reflect user error. Browser alternatives and blocked requests are excluded from those two rates. Small samples and simulated scores cannot establish a security guarantee.
+
 ## Studio
 
 ```sh
@@ -148,7 +199,7 @@ npx posecaptcha studio
 
 Run this command to reopen Studio. It runs on your computer at [127.0.0.1:4190](http://127.0.0.1:4190) by default. If that port is busy, Studio opens on a free port and prints the URL. To pick a port, set `POSECAPTCHA_STUDIO_PORT`. Add or disable poses, write hints and rejection messages, and group them by difficulty. Leave the visual check blank to judge the question and hint directly. For precise checks, describe what should be visible in a single frame.
 
-Settings control rounds, consecutive matches, probability threshold, sample interval, request limits, swapping, brand and color. The server draws a pose from each enabled level in ascending order until it reaches the requested number of rounds. Save to `posecaptcha.config.json`, test the saved settings in Playground, then restart or redeploy your app. Playground calls use your key and a separate local counter.
+Settings control rounds, consecutive matches, probability threshold, sample interval, request limits, swapping, brand and color. In Absurd mode the server draws a pose from each enabled level in ascending order until it reaches the requested number of rounds. Save to `posecaptcha.config.json`, test the saved settings in Playground, then restart or redeploy your app. Playground calls use your key and a separate local counter.
 
 ## Troubleshooting
 
@@ -174,11 +225,11 @@ Set these server variables in your deployment environment.
 
 Use HTTPS and allow same-origin camera access. Set `NODE_ENV=production` when self-hosting. Production and Vercel fail closed without shared storage. Local development uses memory. A custom store needs atomic `take` (get and delete), `put` with expiry and atomic `count` with expiry. Use independent stores for unrelated deployments.
 
-The defaults allow 75 frame submissions and 30 starts or swaps per minute per IP on Vercel. Elsewhere provide a trusted `clientId(request)` on the issuer or all visitors share one bucket. The default daily budget is 1,500 image attempts per action, reset at midnight UTC. This limits requests. Actual charges depend on provider pricing and input size. Add upstream limits for requests, bodies and spending.
+The defaults allow 75 frame submissions and 30 non-frame requests per minute per IP on Vercel. Elsewhere provide a trusted `clientId(request)` on the issuer or all visitors share one bucket. The default daily budget is 1,500 image attempts per action, reset at midnight UTC. This limits requests. Actual charges depend on provider pricing and input size. Add upstream limits for requests, bodies and spending.
 
 ## Security
 
-This is an experimental abuse check. It has no trusted camera or liveness attestation. Recorded, synthetic or virtual camera input can pass. The image classifier can accept incorrect poses or reject legitimate users. Use independent bot protection, authentication, authorization, CSRF defenses and rate limits for sensitive workflows. Provide an accessible alternative for people who cannot use a camera or perform the poses.
+This is an experimental abuse check. The built-in checks have no trusted camera or liveness attestation. Recorded, synthetic or virtual camera input can pass. The image classifier can accept incorrect poses or reject legitimate users. Use independent bot protection, authentication, authorization, CSRF defenses and rate limits for sensitive workflows. Provide an accessible alternative for people who cannot use a camera or perform the poses.
 
 The server selects the pose, tracks progress for up to ten minutes, rejects exact repeats among recent frames and consumes each step atomically. The default rule requires two consecutive matches at 0.76 or higher. That threshold is a starting point, not a measured fraud rate. A successful run returns a random single-use proof valid for 90 seconds, bound to the origin, HTTP-only browser cookie, action, config and optional app session. Never trust a client callback alone.
 

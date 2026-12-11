@@ -43,9 +43,17 @@ export function doctor({ production, json }) {
     'Widget files',
     installed &&
       installed === version &&
-      ['index.html', 'app.js', 'style.css', 'signal.png', 'seal.svg'].every((name) =>
-        existsSync(assets + name),
-      ),
+      [
+        'index.html',
+        'app.js',
+        'style.css',
+        'signal.png',
+        'seal.svg',
+        'work.js',
+        'tracker.js',
+        'tracking/vision_bundle.mjs',
+        'tracking/wasm/vision_wasm_internal.wasm',
+      ].every((name) => existsSync(assets + name)),
     setup,
   )
 
@@ -96,13 +104,29 @@ export function doctor({ production, json }) {
     }
   }
   const env = { ...local, ...process.env }
-  check(
-    'TypeSafe key',
-    env.TYPESAFE_API_KEY?.trim(),
-    production
-      ? 'Set TYPESAFE_API_KEY in the server environment.'
-      : 'Set TYPESAFE_API_KEY in .env.local or the server environment, then restart the app.',
+  if (
+    (config?.invisibleCheck === 'turnstile' && ['adaptive', 'invisible'].includes(config.mode)) ||
+    (config?.fallback === 'turnstile' && config.mode !== 'invisible')
   )
+    check(
+      'Turnstile keys',
+      env.TURNSTILE_SITE_KEY?.trim() && env.TURNSTILE_SECRET_KEY?.trim(),
+      'Set TURNSTILE_SITE_KEY and TURNSTILE_SECRET_KEY on the server.',
+    )
+  if (config?.localModel && ['adaptive', 'standard'].includes(config.mode))
+    check(
+      'Hand model',
+      existsSync(assets + 'tracking/hand.task'),
+      'Install the pinned hand.task model or disable local-only loading in Studio.',
+    )
+  if (config?.mode !== 'invisible')
+    check(
+      'TypeSafe key',
+      env.TYPESAFE_API_KEY?.trim(),
+      production
+        ? 'Set TYPESAFE_API_KEY in the server environment.'
+        : 'Set TYPESAFE_API_KEY in .env.local or the server environment, then restart the app.',
+    )
   function isOrigin(value) {
     try {
       const url = new URL(value)

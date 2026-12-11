@@ -13,6 +13,7 @@ import { createRequire } from 'node:module'
 import { spawnSync } from 'node:child_process'
 import { Writable } from 'node:stream'
 import { createInterface } from 'node:readline/promises'
+import { copyTracking } from './tracking.js'
 import { defaults } from '../lib/config.js'
 
 const root = process.cwd()
@@ -28,6 +29,7 @@ function create(file, text) {
 async function configure() {
   create(configFile, JSON.stringify(defaults(), null, 2) + '\n')
   if (
+    json(configFile).mode === 'invisible' ||
     process.env.TYPESAFE_API_KEY ||
     (exists('.env.local') && /^TYPESAFE_API_KEY=.+/m.test(read('.env.local', 'utf8')))
   )
@@ -118,6 +120,7 @@ async function init() {
   if (!deps.posecaptcha) installDependency()
   await configure()
   cpSync(new URL('../public/posecaptcha/', import.meta.url), target, { recursive: true })
+  copyTracking(target)
   write(target + '/.posecaptcha', pkg.version)
   if (next) {
     const rel = app === 'app' ? '../../../' : '../../../../'

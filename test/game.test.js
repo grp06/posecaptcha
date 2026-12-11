@@ -1,4 +1,7 @@
 import test from 'node:test'
+import { verifyWork } from '../lib/policy.js'
+import { locate } from '../public/posecaptcha/tracker.js'
+import { metrics } from '../studio/metrics.js'
 import assert from 'node:assert/strict'
 import { createPoseCaptcha, defaults, memoryStore, validate } from '../lib/server.js'
 import { randomBytes } from 'node:crypto'
@@ -277,4 +280,200 @@ test('persistent failures stop after two retries and invalid credentials fail im
   })
   const start = await auth.send('start')
   assert.equal((await auth.send('frame', start.ticket, jpeg())).status, 503)
+})
+
+function solve(t) {
+  for (let n = 0; n < 1000000; n++) if (verifyWork(t, String(n))) return String(n)
+  throw Error('No answer found')
+}
+function answer(c, t, value = solve(t)) {
+  return c.send('answer', t.ticket, null, { 'x-pose-answer': value })
+}
+const invisible = { mode: 'invisible', difficulty: 'easy' }
+test('legacy settings and mode validation', () => {
+  assert.equal(validate({ rounds: 3 }).mode, 'absurd')
+  for (const input of [
+    { mode: 'other' },
+    { difficulty: 'other' },
+    { fallback: 'skip' },
+    { invisibleCheck: 'none' },
+    { challengeAfter: 10 },
+    { requireLiveness: 1 },
+  ])
+    assert.throws(() => validate(input))
+})
+test('browser work is server checked, single-use, action bound and expires', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 100000 })
+  const events = []
+  const c = client({ config: invisible, onEvent: (e) => events.push(e) })
+  const a = await c.send('start')
+  assert.equal(a.method, 'work')
+  assert.equal(a.bits, 13)
+  assert.equal((await answer(c, a, '-1')).status, 403)
+  const b = await c.send('start')
+  assert.notEqual(a.challenge, b.challenge)
+  const value = solve(b)
+  const result = await answer(c, b, value)
+  assert.ok(result.token)
+  assert.equal((await answer(c, b, value)).status, 409)
+  assert.equal(await c.server.verify(c.request(), result.token), true)
+  assert.equal(await c.server.verify(c.request(), result.token), false)
+  const another = await answer(c, await c.send('start'))
+  t.mock.timers.tick(91000)
+  assert.equal(await c.server.verify(c.request(), another.token), false)
+  assert.deepEqual(Object.keys(events[0]).sort(), ['elapsedMs', 'method', 'mode', 'type'])
+  assert.equal(events.filter((e) => e.type === 'passed').length, 2)
+})
+test('Standard requires every distinct gesture on alternating sides, twice', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 100000 })
+  const seen = new Set()
+  const c = client({
+    config: { mode: 'standard', difficulty: 'hard' },
+    judge: (_, q) => {
+      assert.match(q.judge, new RegExp(q.side === 'left' ? 'right half' : 'left half'))
+      return 0.95
+    },
+  })
+  let current = await c.send('start')
+  let last
+  for (let i = 1; i <= 4; i++) {
+    assert.equal(current.round, i)
+    assert.equal(current.rounds, 4)
+    assert.equal(current.swap, false)
+    assert(!seen.has(current.gesture))
+    seen.add(current.gesture)
+    assert.notEqual(last, current.side)
+    last = current.side
+    const a = await c.send('frame', current.ticket, jpeg())
+    assert(!a.token)
+    assert.equal(current.gesture, a.gesture)
+    t.mock.timers.tick(1200)
+    current = await c.send('frame', a.ticket, jpeg())
+    t.mock.timers.tick(1200)
+  }
+  assert.ok(current.token)
+})
+test('Standard rejects skipping steps and only allows a configured alternative', async () => {
+  const c = client({ config: { mode: 'standard' } })
+  for (const op of ['answer', 'swap', 'fallback'])
+    assert.equal((await c.send(op, (await c.send('start')).ticket)).status, 403)
+  const alt = client({ config: { mode: 'standard', fallback: 'work', difficulty: 'easy' } })
+  const first = await alt.send('start')
+  const work = await alt.send('fallback', first.ticket)
+  assert.equal(work.method, 'work')
+  assert.equal((await alt.send('fallback', first.ticket)).status, 409)
+  assert.ok((await answer(alt, work)).token)
+})
+test('Adaptive uses server risk, trusted identifiers and per-minute thresholds', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 120000 })
+  const config = { mode: 'adaptive', challengeAfter: 1, blockAfter: 2 }
+  const c = client({ config, session: () => 'account' })
+  assert.equal((await c.send('start')).method, 'work')
+  const fresh = client({ config, session: () => 'account', store: c.store })
+  assert.equal((await fresh.send('start')).method, 'standard')
+  assert.equal((await c.send('start')).status, 403)
+  t.mock.timers.tick(60000)
+  assert.equal((await c.send('start')).method, 'work')
+  const anon = client({ config })
+  assert.equal(
+    (await anon.send('start', null, null, { 'x-studio-risk': 'low', 'x-forwarded-for': 'fake' }))
+      .method,
+    'standard',
+  )
+  for (const [level, result] of [
+    ['low', 'work'],
+    ['medium', 'standard'],
+    ['high', 'blocked'],
+    ['other', 'service'],
+  ]) {
+    const start = await client({ config, risk: () => level }).send('start')
+    assert.equal(start.method || start.error, result)
+  }
+})
+test('mandatory liveness is fail-closed and applies to camera alternatives', async () => {
+  const config = { ...invisible, requireLiveness: true }
+  assert.equal((await client({ config }).send('start')).status, 503)
+  for (const confirmed of [false, true]) {
+    const c = client({
+      config: { mode: 'standard', fallback: 'work', difficulty: 'easy' },
+      verifyLiveness: (_, { startedAt, action }) =>
+        !!startedAt && action === 'default' && confirmed,
+    })
+    const fallback = await c.send('fallback', (await c.send('start')).ticket)
+    assert.equal((await answer(c, fallback)).status, confirmed ? 200 : 403)
+  }
+})
+test('Turnstile validates server response, hostname, action and challenge binding', async (t) => {
+  const env = process.env
+  process.env = { ...env, TURNSTILE_SITE_KEY: 'example', TURNSTILE_SECRET_KEY: 'secret-test' }
+  t.after(() => {
+    process.env = env
+  })
+  let result
+  t.mock.method(globalThis, 'fetch', async (url, opts) => {
+    assert.equal(url, 'https://challenges.cloudflare.com/turnstile/v0/siteverify')
+    assert.equal(opts.body.get('secret'), 'secret-test')
+    return Response.json(result)
+  })
+  const c = client({ config: { mode: 'invisible', invisibleCheck: 'turnstile' } })
+  for (const bad of [
+    { success: false },
+    { hostname: 'other.test' },
+    { action: 'other' },
+    { cdata: 'other' },
+    {},
+  ]) {
+    const start = await c.send('start')
+    assert.equal(start.siteKey, 'example')
+    assert(!JSON.stringify(start).includes('secret-test'))
+    result = {
+      success: true,
+      hostname: 'example.test',
+      action: 'posecaptcha',
+      cdata: start.challenge,
+      ...bad,
+    }
+    assert.equal(
+      (await answer(c, start, 'provider-token')).status,
+      Object.keys(bad).length ? 403 : 200,
+    )
+  }
+  delete process.env.TURNSTILE_SECRET_KEY
+  assert.equal((await c.send('start')).status, 503)
+})
+test('local hand hints respect mirrored sides and reject missing, small or clipped hands', () => {
+  const points = [
+    { x: 0.6, y: 0.2 },
+    { x: 0.86, y: 0.74 },
+  ]
+  assert.ok(locate(points, 'left'))
+  assert.equal(locate(points, 'right'), null)
+  assert.equal(locate([], 'left'), null)
+  assert.equal(locate([{ x: 0.65, y: 0.34 }], 'left'), null)
+  assert.equal(locate([...points, { x: 1.1, y: 0.3 }], 'left'), null)
+})
+test('Studio separates camera trials from browser alternatives and excludes unfinished decisions', () => {
+  const row = {
+    frames: 2,
+    errors: 0,
+    mode: 'adaptive',
+    method: 'standard',
+    elapsedMs: 2000,
+    sample: 'person',
+    outcome: 'passed',
+  }
+  const m = metrics(
+    [
+      row,
+      { ...row, outcome: 'failed' },
+      { ...row, sample: 'photo' },
+      { ...row, method: 'work', fallback: true, sample: 'photo' },
+      { ...row, outcome: 'abandoned' },
+    ],
+    '1',
+  )
+  assert.equal(m['Live rejections'], '50% (1/2)')
+  assert.equal(m['Spoofs accepted'], '100% (1/1)')
+  assert.equal(m['Median pass'], '2.0s')
+  assert.equal(m['Est. cost per pass'], '$0.0033')
 })

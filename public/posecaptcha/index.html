@@ -2,6 +2,10 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="connect-src 'self' https://storage.googleapis.com https://challenges.cloudflare.com"
+    />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>poseCAPTCHA · Human verification</title>
     <link rel="icon" href="./seal.svg" />
@@ -24,7 +28,9 @@
       <div id="challenge">
         <section class="panel" aria-label="Webcam challenge">
           <header aria-live="polite">
-            <div class="topline"><span id="intro">Using your webcam</span><span id="step"></span></div>
+            <div class="topline">
+              <span id="intro">Using your webcam</span><span id="step"></span>
+            </div>
             <h1 id="prompt"></h1>
             <p id="hint"></p>
           </header>
@@ -34,6 +40,8 @@
             </button>
             <video muted autoplay playsinline hidden></video>
             <div class="grid"></div>
+            <div id="target" hidden></div>
+            <div id="provider" hidden></div>
             <div id="feedback" role="status" hidden></div>
             <div id="passed" hidden>
               <svg viewBox="0 0 48 48" aria-hidden="true"><path d="M9 24 20 35 39 13" /></svg>
@@ -59,7 +67,14 @@
             </button>
             <button id="info" title="How to play" aria-label="How to play">
               <svg viewBox="0 0 24 24" aria-hidden="true">
-                <circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="2.2" fill="none" />
+                <circle
+                  cx="12"
+                  cy="12"
+                  r="9"
+                  stroke="currentColor"
+                  stroke-width="2.2"
+                  fill="none"
+                />
                 <path fill="currentColor" d="M10.7 10.5h2.6v7h-2.6z" />
                 <circle cx="12" cy="7.6" r="1.5" fill="currentColor" />
               </svg>
@@ -67,6 +82,7 @@
             <button id="action" class="primary" aria-describedby="privacy">Enable camera</button>
           </footer>
         </section>
+        <button id="fallback" hidden>Verify without a camera</button>
         <p id="privacy">
           While active, a photo goes to TypeSafe at regular intervals. This app saves no photos and
           records no audio.
@@ -76,15 +92,18 @@
     <dialog aria-labelledby="about">
       <h2 id="about">How to play</h2>
       <p id="rules">
-        Complete the requested webcam poses to prove you’re human. Hold each pose until the check passes.
-        Use the refresh arrow to try a different pose, or the headphones to hear the instructions.
+        Complete the requested webcam poses to prove you’re human. Hold each pose until the check
+        passes. Use the refresh arrow to try a different pose, or the headphones to hear the
+        instructions.
       </p>
       <p id="data">
         During active checks, the app sends a still frame to TypeSafe at regular intervals for
-        classification. This app stores no photos and never records audio. Pause, switch tabs or close
-        the challenge to stop the camera.
+        classification. This app stores no photos and never records audio. Pause, switch tabs or
+        close the challenge to stop the camera.
       </p>
-      <p>The classifier can make mistakes. Your legal status as a human is unaffected by the result.</p>
+      <p>
+        The classifier can make mistakes. Your legal status as a human is unaffected by the result.
+      </p>
       <form method="dialog"><button class="primary">Got it</button></form>
     </dialog>
   </body>

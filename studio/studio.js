@@ -1,8 +1,43 @@
+import { metrics } from './metrics.js'
 const $ = (s) => document.querySelector(s)
 const edit = $('#edit'),
   controls = $('#controls')
 const names = ['All', 'Basics', 'Coordination', 'Expressions', 'Imagination', 'Final inspection']
-let { config, key } = await (await fetch('/config')).json()
+let { config, key, turnstile } = await (await fetch('/config')).json()
+const modeForm = $('#modeForm')
+let saved = structuredClone(config),
+  trialId,
+  rows = []
+function policy() {
+  for (const el of document.querySelectorAll('[data-for]'))
+    el.hidden = !el.dataset.for.split(' ').includes(config.mode)
+  const browser = ['adaptive', 'invisible'].includes(config.mode)
+  const alternative = config.mode !== 'invisible' && config.fallback !== 'none'
+  const work =
+    (browser && config.invisibleCheck === 'work') || (alternative && config.fallback === 'work')
+  const cloud =
+    (browser && config.invisibleCheck === 'turnstile') ||
+    (alternative && config.fallback === 'turnstile')
+  $('#difficulty').hidden = !work && !['adaptive', 'standard'].includes(config.mode)
+  $('#details').textContent = {
+    absurd: 'Edit the prompt pool in Questions. Choose how many levels to play in Settings.',
+    standard:
+      'The browser tracks the hand locally and masks the area outside a padded hand rectangle. Your server judges each step. This cannot rule out recordings or synthetic video.',
+    adaptive:
+      'Use a trusted client ID or session on the server. Unknown visitors get gestures unless your server explicitly marks them low risk. High risk is blocked.',
+    invisible:
+      'The check starts on page load. Turnstile can ask for interaction. No TypeSafe key is required.',
+  }[config.mode]
+  $('#warning').textContent = [
+    work ? 'Proof of work adds computational cost. Bots can solve it too.' : '',
+    alternative ? 'Anyone can choose the camera alternative.' : '',
+    cloud && !turnstile
+      ? 'Set TURNSTILE_SITE_KEY and TURNSTILE_SECRET_KEY and restart Studio.'
+      : '',
+  ]
+    .filter(Boolean)
+    .join(' ')
+}
 let selected = config.questions[0],
   level = 0,
   dirty = false
@@ -18,6 +53,7 @@ function change() {
 function fill(form, data) {
   for (const el of form.elements) {
     if (!el.name) continue
+    if (el.type === 'radio') continue
     if (el.type === 'checkbox') el.checked = data[el.name]
     else el.value = data[el.name]
   }
@@ -57,8 +93,11 @@ function render() {
   edit.hidden = !selected
   if (selected) fill(edit, selected)
   fill(controls, config)
+  fill(modeForm, config)
+  modeForm.elements.mode.value = config.mode
+  policy()
 }
-for (const form of [edit, controls]) {
+for (const form of [edit, controls, modeForm]) {
   form.onsubmit = (e) => e.preventDefault()
   form.oninput = (event) => {
     const el = event.target,
@@ -71,6 +110,7 @@ for (const form of [edit, controls]) {
           : el.value
     if (el.name === 'level') level = target.level
     change()
+    policy()
     list()
   }
 }
@@ -103,20 +143,141 @@ $('#restore').onclick = async () => {
   change()
   render()
 }
+const trial = $('#trial')
+async function post(data) {
+  const res = await fetch('/trials', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(data),
+  })
+  if (!res.ok) return null
+  return res.json()
+}
+async function endTrial(op) {
+  const id = trialId
+  trialId = null
+  $('#frame').replaceChildren()
+  $('#frame').hidden = true
+  $('#end').disabled = true
+  if (id) await post({ id, op })
+}
 function preview() {
-  $('#summary').textContent = !key
-    ? 'Set TYPESAFE_API_KEY and restart Studio to test your poses.'
-    : dirty
-      ? 'This preview uses the last saved settings. Save to apply your changes.'
-      : 'These checks use your TypeSafe key and count toward your API usage.'
-  $('#frame').hidden = !key
-  $('#setup').hidden = key
-  if (!key) return
-  const iframe = document.createElement('iframe')
-  iframe.src = '/posecaptcha/index.html'
-  iframe.title = 'Saved challenge preview'
-  iframe.allow = 'camera'
-  $('#frame').replaceChildren(iframe)
+  const camera = saved.mode !== 'invisible'
+  $('#summary').textContent = [
+    dirty ? 'Save to preview your changes.' : 'Testing ' + saved.mode + ' mode.',
+    camera && key ? 'Camera checks use your TypeSafe quota.' : '',
+    saved.requireLiveness ? 'Your server liveness callback is unavailable in Studio.' : '',
+  ].join(' ')
+  $('#setup').hidden = key || !camera
+  $('#risk').hidden = saved.mode !== 'adaptive'
+  $('#begin').disabled = dirty || saved.requireLiveness
+}
+trial.onsubmit = async (e) => {
+  e.preventDefault()
+  $('#begin').disabled = true
+  try {
+    await endTrial('abandoned')
+    const labels = Object.fromEntries(new FormData(trial))
+    const row = await post({ ...labels, op: 'start' })
+    if (!row) throw Error()
+    trialId = row.id
+    const iframe = document.createElement('iframe')
+    iframe.src =
+      '/posecaptcha/index.html#trial=' +
+      trialId +
+      '&risk=' +
+      (saved.mode === 'adaptive' ? labels.risk : 'auto')
+    iframe.title = 'Saved challenge preview'
+    iframe.allow = 'camera'
+    $('#frame').hidden = false
+    $('#frame').replaceChildren(iframe)
+    $('#end').disabled = false
+    $('#trialStatus').textContent = 'Trial in progress. Labels apply to this attempt only.'
+  } catch {
+    notice('Unable to start trial.', true)
+  } finally {
+    preview()
+  }
+}
+$('#end').onclick = async () => {
+  await endTrial('failed')
+  $('#trialStatus').textContent = 'Trial ended. See Results for the recorded outcome.'
+}
+window.addEventListener('message', (e) => {
+  const iframe = $('#frame iframe')
+  if (
+    !iframe ||
+    e.source !== iframe.contentWindow ||
+    e.origin !== location.origin ||
+    e.data?.source !== 'posecaptcha'
+  )
+    return
+  if (e.data.event === 'cameraDenied') post({ op: 'denied', id: trialId })
+  if (e.data.token) {
+    $('#end').disabled = true
+    $('#trialStatus').textContent = 'Passed. Start a new trial to record another outcome.'
+  }
+  if (Number.isFinite(e.data.height)) iframe.style.height = Math.min(1400, e.data.height + 4) + 'px'
+})
+function stats() {
+  $('#stats').replaceChildren(
+    ...Object.entries(metrics(rows, $('#price').value)).map(([label, value]) => {
+      const card = document.createElement('div'),
+        b = document.createElement('b')
+      b.textContent = value
+      card.append(label, b)
+      return card
+    }),
+  )
+}
+async function results() {
+  rows = await (await fetch('/trials')).json()
+  stats()
+  $('tbody').replaceChildren(
+    ...rows.map((t) => {
+      const tr = document.createElement('tr')
+      for (const value of [
+        t.mode,
+        (t.method || '—') + (t.fallback ? ' (alternative)' : ''),
+        t.sample,
+        t.device,
+        t.lighting,
+        t.outcome || 'unfinished',
+        t.elapsedMs == null ? '—' : (t.elapsedMs / 1000).toFixed(1) + 's',
+        t.frames,
+      ]) {
+        const td = document.createElement('td')
+        td.textContent = value
+        tr.append(td)
+      }
+      return tr
+    }),
+  )
+}
+$('#price').oninput = stats
+$('#clear').onclick = async () => {
+  if (confirm('Clear local trial results?')) {
+    await post({ op: 'clear' })
+    results()
+  }
+}
+$('#export').onclick = () => {
+  const link = document.createElement('a')
+  link.href = URL.createObjectURL(
+    new Blob(
+      [
+        JSON.stringify(
+          rows.map(({ id, ...row }) => row),
+          null,
+          2,
+        ),
+      ],
+      { type: 'application/json' },
+    ),
+  )
+  link.download = 'posecaptcha-trials.json'
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000)
 }
 $('#save').onclick = async () => {
   const incomplete = config.questions.find((q) => !q.prompt.trim())
@@ -129,11 +290,16 @@ $('#save').onclick = async () => {
     return notice('Give this pose a question before saving.', true)
   }
   const active = new Set(config.questions.filter((q) => q.enabled).map((q) => q.level))
-  if (active.size < config.rounds) {
+  if (config.mode === 'absurd' && active.size < config.rounds) {
     return notice(
       'Enable poses at ' + config.rounds + ' difficulty levels or reduce the number of rounds.',
       true,
     )
+  }
+  if (!modeForm.checkValidity() || config.challengeAfter >= config.blockAfter) {
+    $('#modes').click()
+    modeForm.reportValidity()
+    return notice('Block threshold must exceed the gesture threshold.', true)
   }
   if (!controls.checkValidity()) {
     $('#settings').click()
@@ -150,6 +316,8 @@ $('#save').onclick = async () => {
     })
     const data = await r.json()
     if (!r.ok) return notice(data.error, true)
+    saved = JSON.parse(snapshot)
+    await endTrial('abandoned')
     dirty = snapshot !== JSON.stringify(config)
     notice(dirty ? 'Unsaved changes' : 'Saved locally')
     if (!$('#play').hidden) preview()
@@ -159,14 +327,21 @@ $('#save').onclick = async () => {
     $('#save').disabled = false
   }
 }
-const tabs = { poses: 'questions', settings: 'options', preview: 'play' }
+const tabs = {
+  modes: 'policy',
+  results: 'report',
+  poses: 'questions',
+  settings: 'options',
+  preview: 'play',
+}
 for (const name of Object.keys(tabs))
-  $('#' + name).onclick = () => {
+  $('#' + name).onclick = async () => {
     for (const [id, page] of Object.entries(tabs)) {
       $('#' + id).classList.toggle('active', id === name)
       $('#' + page).hidden = id !== name
     }
-    $('#frame').replaceChildren()
+    await endTrial('abandoned')
+    if (name === 'results') await results()
     if (name === 'preview') preview()
   }
 window.onbeforeunload = (e) => {
